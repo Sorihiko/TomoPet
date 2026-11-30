@@ -65,6 +65,8 @@ export function speakableText(text) {
     .replace(/(?<![\d.．A-Za-z])(?<!\d[,，])(?<!\d\s*[\/／]\s*)(\d{1,8})\s*[\/／]\s*(\d{1,8})(\s*)(连击|连|combo|x(?![A-Za-z\d]))/gi, (match, a, b, space, unit) => {
       // x 得紧贴着数字（2026-11-30）：「1/2 x 速度」不是连击。
       if (/^x$/i.test(unit) && space) return match;
+      // 带 x 的、有一边只有一位数：「1/2x 速度」「3/4x」是倍速 / 分数，不是连击（和单个数的 x 规则一致：2x 不算连击）
+      if (/^x$/i.test(unit) && (a.length < 2 || b.length < 2)) return match;
       const [wa, wb] = [chineseNumber(Number(a)), chineseNumber(Number(b))];
       return wa && wb ? `${wa}${space}${/^x$/i.test(unit) ? '连' : unit}，这图最多${wb}连` : match;
     })

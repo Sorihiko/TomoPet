@@ -73,7 +73,7 @@ const expectCode = async (promise, code) => assert.rejects(promise, (error) => {
   assert.equal(speakableText('最大连击 1135 / 1146'), '最大连击 一千一百三十五，一共一千一百四十六');
   // 不该动的：日期、分数、倍速、分辨率、大小写字母混着的、只能换半截的。
   // x 前面隔了空格的不算连击（2026-11-30）：「1920 x 1080」原来念成「一千九百二十 连 1080」。
-  for (const same of ['11/30 打的', '3/5个', '2x 速度', '1920x1080', 'DT10x', 'v2pp', '250/300pp', 'SS FC HDDT 也行', '1920 x 1080', '屏幕 1920 x 1080', '10 x 10 的格子', '20 x 速度', '1/2 x 速度']) {
+  for (const same of ['11/30 打的', '3/5个', '2x 速度', '1920x1080', 'DT10x', 'v2pp', '250/300pp', 'SS FC HDDT 也行', '1920 x 1080', '屏幕 1920 x 1080', '10 x 10 的格子', '20 x 速度', '1/2 x 速度', '1/2x 速度', '3/4x']) {
     assert.equal(speakableText(same), same, same);
   }
   assert.equal(speakableText('5.91 星'), '5点九一 星');
