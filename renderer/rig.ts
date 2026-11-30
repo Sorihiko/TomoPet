@@ -8,6 +8,7 @@
  *   - 没写 tailPivot 时尾巴往上飘半个画布
  *   - mouth.warp 的脸颊形变从来没被调用
  *   - 没有 mouth 图层时 mouth.open 的张嘴叠加图没挂到舞台上
+ *   - 音效加载好时调不存在的 window.pet.log，每个音效抛一次错
  */
 import { Application, Container, Sprite, Texture, ImageSource, MeshSimple } from 'pixi.js';
 
@@ -446,7 +447,16 @@ export class PetRig {
       this.soundPool.set(id, { els, i: 0 });
       els[0].addEventListener(
         'canplaythrough',
-        () => window.pet.log(`[sfx] ${id} ready ${(els[0].duration || 0).toFixed(2)}s`),
+        () => {
+          // 上游的宿主叫 window.pet，TomoPet 的桌面窗口是 window.petHost，OBS 页面没有宿主：
+          // 原来每个音效都抛一次 TypeError（2026-11-30）。日志写不了就算了，不影响播放。
+          try {
+            const host = (window as any).petHost ?? (window as any).pet;
+            if (host && typeof host.log === 'function') host.log(`[sfx] ${id} ready ${(els[0].duration || 0).toFixed(2)}s`);
+          } catch {
+            /* 忽略 */
+          }
+        },
         { once: true }
       );
     }

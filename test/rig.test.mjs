@@ -140,5 +140,23 @@ const step = (rig, seconds) => { for (let t = 0; t < seconds; t += 0.016) rig.up
   assert.equal(usual.mouthBase.parent, usual.mouthWrap);
 }
 
+// ── 音效加载好了写一行日志：桌面窗口走 window.petHost.log，OBS 页面没有宿主就不写，都不能抛错 ─────────
+{
+  const logs = [];
+  window.petHost = { log: (text) => logs.push(text) };
+  audios.length = 0;
+  const rig = await makeRig(manifest([layer('face', 'face')], {}, { sounds: { pat: 'sfx/pat.wav' } }));
+  assert.equal(rig.soundPool.get('pat').els.length, 3);
+  const ready = audios[0].listeners.canplaythrough;
+  assert.equal(ready.length, 1);
+  assert.doesNotThrow(() => ready[0]());
+  assert.deepEqual(logs, ['[sfx] pat ready 1.50s']);
+
+  delete window.petHost;
+  audios.length = 0;
+  await makeRig(manifest([layer('face', 'face')], {}, { sounds: { pat: 'sfx/pat.wav' } }));
+  assert.doesNotThrow(() => audios[0].listeners.canplaythrough[0](), '没有宿主（OBS 页面）时不能抛错');
+}
+
 fs.rmSync(sandbox, { recursive: true, force: true });
 console.log('rig: ok');
