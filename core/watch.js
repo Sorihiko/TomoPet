@@ -491,7 +491,7 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
     if (!passed.length && plays.length < 3) return false; // 随手点开又退出的不值得记
     const p = personaInfo().pronoun;
     const fails = plays.filter((play) => play.result === 'fail');
-    const parts = [`【看${p}打 osu】这一场看${p}打了 ${plays.length} 把，打完 ${passed.length} 把${fails.length ? `，失败 ${fails.length} 把` : ''}。`];
+    const parts = [`【看${p}打 osu】那一场看${p}打了 ${plays.length} 把，打完 ${passed.length} 把${fails.length ? `，失败 ${fails.length} 把` : ''}。`];
     // 只说「星数最高」，不说「最难」：星数算上了 mod，而 EZ 会把星数算低、实际却更难（2026-11-20 用户纠正），按星数排出来的不一定最难。
     const ezMark = (play) => (hasMod(play.mods, 'EZ') ? '；EZ 是增加难度的 mod，别拿星数说它简单' : '');
     const nameOf = (play) => `《${play.title}》${play.version ? ` [${play.version}]` : ''}`;
@@ -522,6 +522,15 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
     try { return journal.append({ at: now, text: parts.join('') }) !== false; } catch { return false; }
   }
 
+  /** 一条记忆是什么时候的：今天 21:05 / 昨天 03:10 / 8 天前（11-22）。 */
+  function memoryAge(at, now) {
+    const days = Math.round((Date.parse(dayKey(now)) - Date.parse(dayKey(at))) / 86_400_000);
+    const time = new Date(at).toLocaleTimeString('sv-SE').slice(0, 5);
+    if (!(days > 0)) return `今天 ${time}`;
+    if (days === 1) return `昨天 ${time}`;
+    return `${days} 天前（${dayKey(at).slice(5)}）`;
+  }
+
   function personaInfo() {
     try { return persona.info(); } catch { return { name: '小鲸鱼', ownerName: '主人', pronoun: '他', persona: '' }; }
   }
@@ -529,8 +538,12 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
   function buildPrompt(event) {
     const role = personaInfo();
     const p = role.pronoun || '他';
+    // 2026-11-30：以前的小结写着「这一场」、提示词里又没有今天的日期，她会把几天前的事说成今天 / 刚才。
+    // 现在给上当前时间，每条记忆标上今天 / 昨天 / N 天前（代码算好），旧的「这一场」改成「那一场」。
+    const now = d.now();
+    const clock = new Date(now).toLocaleString('sv-SE').slice(0, 16);
     let memory = '';
-    try { memory = (journal?.recent(3) ?? []).map((item) => `- ${new Date(item.at).toLocaleDateString('sv-SE')}：${item.text}`).join('\n'); } catch {}
+    try { memory = (journal?.recent(3) ?? []).map((item) => `- ${memoryAge(item.at, now)}：${String(item.text).replace(/^【[^】]*】/, '').replace(/这一场/g, '那一场')}`).join('\n'); } catch {}
     const during = !END_KINDS.has(event.kind);
     const resting = event.kind === 'break';
     const opening = event.kind === 'start';
@@ -543,7 +556,8 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
       `你是「${role.name}」，现在待在${role.ownerName}的电脑桌面上（一只桌宠），正坐在旁边看${p}打 osu!（一个跟着音乐点圈圈的节奏游戏）。`,
       '',
       ...(role.persona ? ['【人设（你就是这个人）】', String(role.persona).slice(0, 3200), ''] : []),
-      ...(memory ? [`【最近几场你看${p}打的（越早的记得越模糊）】`, memory.slice(0, 1400), ''] : []),
+      `现在是 ${clock}。`,
+      ...(memory ? [`【以前几场你看${p}打的（都已结束，不是现在这一场；提到时照前面标的时间说，越早的记得越模糊）】`, memory.slice(0, 1400), ''] : ['']),
       '【这次说话的规则】',
       `- 只说一句，不超过 ${maxChars} 个字。${opening ? `这一把刚开始（还在前奏），像开局前那样点评一句这张图：快不快、难不难、你觉得${p}打不打得动。` : resting ? `现在是休息段，${p}手和眼睛都闲着，可以像中场那样点评一句。` : during ? `${p}正在打，手和眼睛都忙着，所以要特别短，像旁边的人随口蹦出来的一声。` : '这一把结束了，可以正常说一句。'}`,
       `- 像真的在看${p}打：可以夸、可以损、可以心疼、可以起哄，按你的性格来；不要每次都夸。`,

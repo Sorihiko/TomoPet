@@ -292,7 +292,7 @@ const event = (kind, extra = {}) => ({
 }
 
 // ── 2. 假依赖 ────────────────────────────────────────────────────────────────
-function harness({ config = {}, petVisible = true, withPet = true, counter = null, headsUp = null } = {}) {
+function harness({ config = {}, petVisible = true, withPet = true, counter = null, headsUp = null, memory = null } = {}) {
   const state = { clock: Date.parse('2026-11-19T20:00:00+08:00'), llmReady: true, reply: 'LINE', delayMs: 0, completeFails: false, onComplete: null, petVisible, tts: { bytes: Buffer.from('RIFF_FAKE_WAV'), durationMs: 1800 }, ttsDelayMs: 0, overlayFails: false };
   const calls = { complete: [], subtitles: [], synth: [], petSpeak: [], remember: [], sockets: [], logs: [], overlayStops: 0 };
   const cfg = { ...DEFAULTS.watch, ...TEST_WATCH, enabled: true, output: 'subtitle', ...config };
@@ -320,7 +320,7 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
     },
     pet: withPet ? { status: () => ({ enabled: true, visible: state.petVisible, lastError: state.petError ?? null }), speak: (o) => calls.petSpeak.push(o) } : null,
     counter,
-    journal: { append: (entry) => { calls.remember.push(entry); return true; }, recent: () => [{ at: Date.parse('2026-11-18T20:00:00+08:00'), text: 'MEMORY_TEXT' }] },
+    journal: { append: (entry) => { calls.remember.push(entry); return true; }, recent: () => memory ?? [{ at: Date.parse('2026-11-18T20:00:00+08:00'), text: 'MEMORY_TEXT' }] },
     log: (...args) => calls.logs.push(args.join(' ')),
     deps: {
       ...(headsUp ? { headsUp } : {}),
@@ -512,6 +512,8 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   const prompt = calls.complete[0];
   assert.ok(prompt.system.includes('ROLE') && prompt.system.includes('PERSONA_TEXT') && prompt.system.includes('MEMORY_TEXT') && prompt.system.includes('OWNER_NAME'), '人设、最近几场的小结、称呼都带上');
   assert.ok(prompt.system.includes('不超过 40 个字') && prompt.system.includes('不要念数据流水账'));
+  // 提示词里有现在的时间，记忆标上「昨天」这种（代码算好），不是光一个日期（2026-11-30）
+  assert.ok(/现在是 2026-11-19 \d\d:\d\d。/.test(prompt.system) && prompt.system.includes('- 昨天 ') && prompt.system.includes('不是现在这一场'), prompt.system.slice(0, 400));
   assert.ok(prompt.system.includes('SS 只有 100% 准确率才有') && prompt.system.includes('别说「稳住就能 SS」') && prompt.system.includes('有 miss 就拿不到 S 和 SS'), '2026-11-30：SS 要 100% 准确率（她说过「99acc 稳住就能SS了」）');
   assert.ok(prompt.system.includes('银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档'), '银色评级不是另一档');
   assert.ok(prompt.system.includes('全连（FC）是从头到尾连击没断过') && prompt.system.includes('漏接几个滑条尾') && prompt.system.includes('miss 0 不等于全连') && !prompt.system.includes('一个都没漏'), '全连的说法（2026-11-30 用户定的）');
@@ -980,6 +982,20 @@ async function summaryOf(plays) {
   assert.ok(rx.includes('另外开着 RX 打完了《KATAGIRI》 [V] 等 2 把（RX 是辅助 mod，星数和成绩都不算数）。') && !rx.includes('还全连了'), rx);
   const onlyRx = await summaryOf([{ map: map('KATAGIRI', 10.7), mods: 'RX', rank: 'B', acc: 84.14, miss: 151, pp: 612 }]);
   assert.ok(!onlyRx.includes('最高') && !onlyRx.includes('最好') && onlyRx.includes('只开着 RX 打完了《KATAGIRI》'), onlyRx);
+}
+{
+  // 记忆标上今天 / N 天前；存着的旧小结里的「这一场」改成「那一场」，开头的【看他打 osu】去掉；新存的也不写「这一场」（2026-11-30）
+  fs.rmSync(PLAYS, { force: true });
+  const clock = Date.parse('2026-11-19T20:00:00+08:00');
+  const { state, calls, service } = harness({ memory: [
+    { at: clock - 3 * 86_400_000, text: '【看他打 osu】这一场看他打了 56 把，打完 12 把。OLD_ONE' },
+    { at: clock - 2 * 3_600_000, text: '【看他打 osu】这一场看他打了 7 把，打完 2 把。TODAY_ONE' },
+  ] });
+  await service.handleEvent(event('finish', { at: state.clock, rank: 'A', progress: 1 }));
+  const system = calls.complete[0].system;
+  assert.ok(system.includes('- 3 天前（11-16）：那一场看他打了 56 把，打完 12 把。OLD_ONE'), system);
+  assert.ok(/- 今天 \d\d:\d\d：那一场看他打了 7 把/.test(system) && !system.includes('这一场看') && !system.includes('【看他打 osu】'), system);
+  assert.ok((await summaryOf([{ rank: 'A' }])).includes('那一场看他打了 1 把'));
 }
 
 // ── 4. 字幕 / 气泡 / 只念，和语音 ─────────────────────────────────────────────
