@@ -156,6 +156,15 @@ const response = (status, body) => ({ ok: status >= 200 && status < 300, status,
     cfg.baseUrl = 'https://proxy.example';
     await llm.complete({ system: 's', user: 'u' });
     assert.ok(seen[1].url.startsWith('https://proxy.example/'), seen[1].url);
+    // 环境变量里带了鉴权头（2026-11-30）：既不能把用户的 Key 一起删掉，也不能换成环境变量里那个 Key。
+    process.env.ANTHROPIC_CUSTOM_HEADERS = 'Authorization: Bearer sk-ant-RELAY\nX-Api-Key: sk-ant-RELAY2\nX-Relay-Token: secret';
+    cfg.baseUrl = '';
+    await llm.complete({ system: 's', user: 'u' });
+    const auth = seen[2].headers;
+    assert.equal(auth.get('authorization'), 'Bearer sk-ant-KEY', '发的是设置里填的 Key');
+    assert.ok(!auth.get('x-api-key') || auth.get('x-api-key') === 'sk-ant-KEY', `x-api-key 不能是别人的：${auth.get('x-api-key')}`);
+    assert.equal(auth.get('x-relay-token'), null);
+    assert.ok(![...auth.values()].some((v) => v.includes('RELAY')), '环境变量里的 Key 一个都不带');
   } finally {
     for (const [name, value] of [['ANTHROPIC_BASE_URL', saved.url], ['ANTHROPIC_CUSTOM_HEADERS', saved.headers]]) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;

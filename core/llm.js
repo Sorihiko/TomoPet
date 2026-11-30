@@ -30,13 +30,22 @@ const LLM_TIMEOUT_MS = 20_000;
 // 官方 Key 就被悄悄发到那个转发服务去了，和设置里「只发给你填的那个接口地址」对不上。
 const ANTHROPIC_OFFICIAL_URL = 'https://api.anthropic.com';
 
-/** 环境变量 ANTHROPIC_CUSTOM_HEADERS 里的头（SDK 会自己加到每个请求上）→ 全设成 null，让 SDK 别带。 */
-function withoutEnvHeaders(env = process.env) {
+/**
+ * 环境变量 ANTHROPIC_CUSTOM_HEADERS 里的头（SDK 会自己加到每个请求上）→ 设成 null，让 SDK 别带。
+ * 鉴权头例外，不能设 null（2026-11-30）：SDK 1.11 的 Key 走 `Authorization: Bearer <Key>`，defaultHeaders 又排在它后面合并，
+ * 设 null 会把用户自己的 Key 也删掉（请求不带 Key）；照原样留着又会换成环境变量里别人的 Key。
+ * 所以这两个头换成用户填的 Key，发出去的永远是设置里那一个。
+ */
+function withoutEnvHeaders(apiKey, env = process.env) {
   const out = {};
   for (const line of String(env.ANTHROPIC_CUSTOM_HEADERS ?? '').split('\n')) {
     const colon = line.indexOf(':');
     const name = colon >= 0 ? line.slice(0, colon).trim() : '';
-    if (name) out[name] = null;
+    if (!name) continue;
+    const lower = name.toLowerCase();
+    if (lower === 'authorization') out[name] = `Bearer ${apiKey}`;
+    else if (lower === 'x-api-key') out[name] = apiKey;
+    else out[name] = null;
   }
   return out;
 }
@@ -107,7 +116,7 @@ export function createLlm({ config, fetchImpl = globalThis.fetch, anthropicClien
   }
 
   async function completeAnthropic(cfg, { system, user, maxTokens }) {
-    const client = anthropicClient({ apiKey: cfg.apiKey, baseURL: cfg.baseUrl || ANTHROPIC_OFFICIAL_URL, defaultHeaders: withoutEnvHeaders(), timeout: timeoutMs, maxRetries: 1 });
+    const client = anthropicClient({ apiKey: cfg.apiKey, baseURL: cfg.baseUrl || ANTHROPIC_OFFICIAL_URL, defaultHeaders: withoutEnvHeaders(cfg.apiKey), timeout: timeoutMs, maxRetries: 1 });
     // 兜底参数只发给官方地址：代理 / 转发服务不一定认这个 beta。
     const fallback = FALLBACK_MODELS.has(cfg.model) && !cfg.baseUrl;
     const params = {
