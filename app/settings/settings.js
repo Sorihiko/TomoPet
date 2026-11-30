@@ -422,6 +422,19 @@
     return parts.join('　');
   }
 
+  // 「下一步」：内容没变就不重画（2026-11-30：每 1.5 秒重画一次，按下和松开之间换了新的一条，点击就丢了；悬停的底色也跟着闪）
+  let stepsKey = '';
+  function renderSteps(nextSteps) {
+    const key = JSON.stringify(nextSteps.map((s) => [s.level, s.text, s.hint, s.code, s.section]));
+    if (key === stepsKey) return;
+    stepsKey = key;
+    setChildren($('#steps'), ...nextSteps.map((step) => {
+      const item = el('li', { class: step.level }, el('div', { class: 'what', text: step.text }), step.hint ? el('div', { class: 'how', text: step.hint }) : null, step.code ? el('div', { class: 'code', text: step.code }) : null);
+      item.addEventListener('click', () => goto(step.section));
+      return item;
+    }));
+  }
+
   function render() {
     const { status, config, skins, nextSteps, app } = latest;
     fillInputs();
@@ -452,11 +465,7 @@
 
     // 下一步（点一条跳到对应那页）；总览页签上挂一个数字
     $('#steps-card').hidden = nextSteps.length === 0;
-    setChildren($('#steps'), ...nextSteps.map((step) => {
-      const item = el('li', { class: step.level }, el('div', { class: 'what', text: step.text }), step.hint ? el('div', { class: 'how', text: step.hint }) : null, step.code ? el('div', { class: 'code', text: step.code }) : null);
-      item.addEventListener('click', () => goto(step.section));
-      return item;
-    }));
+    renderSteps(nextSteps);
     const errors = nextSteps.filter((s) => s.level === 'error').length;
     const warns = nextSteps.filter((s) => s.level === 'warn').length;
     const badge = $('#nav-badge');

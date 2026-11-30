@@ -97,4 +97,75 @@ const all = (re) => [...html.matchAll(re)].map((m) => m[1]);
   fs.rmSync(sandbox, { recursive: true, force: true });
 }
 
+// ── 页面脚本里的几个函数单独拿出来跑（2026-11-30）：一个够用的假 DOM，不开窗口 ─────────────
+class FakeNode {
+  constructor(tag) {
+    this.tagName = String(tag).toUpperCase();
+    this.children = [];
+    this.parentNode = null;
+    this.listeners = {};
+    this.className = '';
+    this.textContent = '';
+    this.attrs = {};
+    this.dataset = {};
+    this.disabled = false;
+    this.hidden = false;
+  }
+  get classList() {
+    const names = () => this.className.split(/\s+/).filter(Boolean);
+    return { contains: (name) => names().includes(name) };
+  }
+  get firstChild() { return this.children[0] || null; }
+  append(...nodes) {
+    for (const node of nodes) {
+      if (!(node instanceof FakeNode)) continue;
+      node.remove();
+      node.parentNode = this;
+      this.children.push(node);
+    }
+  }
+  remove() {
+    if (!this.parentNode) return;
+    this.parentNode.children.splice(this.parentNode.children.indexOf(this), 1);
+    this.parentNode = null;
+  }
+  replaceChildren(...nodes) { for (const child of [...this.children]) child.remove(); this.append(...nodes); }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  setAttribute(key, value) { this.attrs[key] = value; }
+}
+const fakeDocument = { createElement: (tag) => new FakeNode(tag) };
+/** 从 settings.js 里按名字取出一个函数的源码（跳过参数里的花括号，按花括号配对找到函数体的结尾）。 */
+function pick(name) {
+  const start = js.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, `settings.js 里没有 function ${name}`);
+  let i = js.indexOf('(', start);
+  for (let depth = 0; ; i += 1) { if (js[i] === '(') depth += 1; else if (js[i] === ')' && --depth === 0) break; }
+  i = js.indexOf('{', i);
+  for (let depth = 0; ; i += 1) { if (js[i] === '{') depth += 1; else if (js[i] === '}' && --depth === 0) break; }
+  return js.slice(start, i + 1);
+}
+const el = new Function('document', `${pick('el')}\nreturn el;`)(fakeDocument);
+
+// 「下一步」每 1.5 秒刷新：内容没变就不重画，正在点的那一条还是原来那个元素（不然按下和松开之间换了元素，点击就丢了）
+{
+  assert.ok(js.includes("let stepsKey = '';"), '「下一步」记着上次画的内容');
+  const ul = new FakeNode('ul');
+  let drawn = 0;
+  const setChildren = (node, ...children) => { drawn += 1; node.replaceChildren(...children.filter(Boolean)); };
+  const jumps = [];
+  const renderSteps = new Function('$', 'el', 'goto', 'setChildren', `let stepsKey = '';\n${pick('renderSteps')}\nreturn renderSteps;`)(() => ul, el, (s) => jumps.push(s), setChildren);
+  const steps = [{ level: 'warn', text: '人设还是空的', hint: '去写几句', section: 'persona' }, { level: 'info', text: '连上 tosu 了', section: 'watch' }];
+  renderSteps(steps);
+  const first = ul.children[0];
+  renderSteps(JSON.parse(JSON.stringify(steps)));
+  assert.equal(drawn, 1, '内容一样：不重画');
+  assert.equal(ul.children[0], first, '还是原来那个元素');
+  first.listeners.click[0]();
+  assert.deepEqual(jumps, ['persona'], '点了跳到那一页');
+  renderSteps([steps[0], { ...steps[1], section: 'tts' }]);
+  assert.equal(drawn, 2, '内容变了（连跳到哪一页也算）：重画');
+  renderSteps([]);
+  assert.equal(ul.children.length, 0, '没有了就清空');
+}
+
 console.log('settings-page: ok');
