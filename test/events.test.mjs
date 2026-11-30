@@ -3,7 +3,7 @@
  * 不连真的 tosu：喂假的对局数据。
  */
 import assert from 'node:assert/strict';
-import { createOsuTracker, isSilverRank, normalizeSnapshot, progressOf, rankLabel, standingOf } from '../core/events.js';
+import { assistedMods, createOsuTracker, isSilverRank, normalizeSnapshot, progressOf, rankLabel, standingOf } from '../core/events.js';
 import { MAP, frame, kinds } from './fixtures.mjs';
 // ── 1. 认数据 ────────────────────────────────────────────────────────────────
 {
@@ -28,6 +28,12 @@ import { MAP, frame, kinds } from './fixtures.mjs';
   const codes = ['X', 'XH', 'SSH', 'SS', 'SH', 'S', 'A', 'B', 'C', 'D', 'xh', ' sh ', '', null, undefined, 'F'];
   assert.deepEqual(codes.map(rankLabel), ['SS', 'SS', 'SS', 'SS', 'S', 'S', 'A', 'B', 'C', 'D', 'SS', 'S', '', '', '', '']);
   assert.deepEqual(['XH', 'SH', 'SSH', 'X', 'S', ''].map(isSilverRank), [true, true, true, false, false, false]);
+}
+
+{
+  // 替他打的 mod（RX / AP / AT / CN）认得出来，不管顺序、大小写、分隔符（2026-11-30：RX 那几把被当成正常成绩夸）
+  const cases = [['RX', 'RX'], ['HDRX', 'RX'], ['dt,ap', 'AP'], ['HD DT', null], ['', null], [null, null], ['AT', 'AT'], ['CNHD', 'CN'], ['NFAT', 'AT'], ['HDHR', null]];
+  for (const [mods, expected] of cases) assert.equal(assistedMods(mods), expected, String(mods));
 }
 
 // ── 2. 认时刻 ────────────────────────────────────────────────────────────────

@@ -180,6 +180,16 @@ const fcAliveOf = (run) => run.miss === 0 && run.sliderBreaks === 0 && !run.brok
 const modsKey = (mods) => (String(mods || '').toUpperCase().match(/[A-Z0-9]{2}/g) || []).sort().join('');
 
 /**
+ * 这一把开没开「替他打」的 mod：AT（Autoplay，全自动）、CN（Cinema，全自动只看）、RX（Relax，游戏替他点）、
+ * AP（Autopilot，游戏替他移光标）。开了这些成绩不上榜、没有 pp，星数 / pp / 全连都不能当正常成绩说。
+ * 返回其中一个代号（全自动的优先），都没开是 null。2026-11-30
+ */
+export function assistedMods(mods) {
+  const list = String(mods || '').toUpperCase().match(/[A-Z0-9]{2}/g) || [];
+  return ['AT', 'CN', 'RX', 'AP'].find((code) => list.includes(code)) ?? null;
+}
+
+/**
  * @param {object} [options]
  * @param {number} [options.comboBreakMin]  断掉的连击至少这么长才算一件事（短连击断了不值得说）
  */
