@@ -997,6 +997,17 @@ async function summaryOf(plays) {
   assert.ok(/- 今天 \d\d:\d\d：那一场看他打了 7 把/.test(system) && !system.includes('这一场看') && !system.includes('【看他打 osu】'), system);
   assert.ok((await summaryOf([{ rank: 'A' }])).includes('那一场看他打了 1 把'));
 }
+{
+  // 重开最多的那张带上难度和结果（2026-11-30，真 11-22 那场：[Extreme] 重开 9 次没过，打过的是 [Expert]）
+  const koi = (version, stars) => ({ title: 'KOI', version, stars, maxCombo: 550 });
+  const text = await summaryOf([
+    { map: koi('Expert', 7.42), mods: 'DT', rank: 'B', acc: 88.59, miss: 11, pp: 151 },
+    { kind: 'fail', map: koi('Extreme', 8.27), mods: 'DT', miss: 8, progress: 0.12, retries: 9 },
+  ]);
+  assert.ok(text.includes('《KOI》 [Extreme]（开了 DT，算上 mod 是 8.27 星）重开了 9 次，这个难度没打过（最远打到 12%）；同一首歌的 [Expert] 打过了。'), text);
+  const won = await summaryOf([{ map: koi('Extreme', 8.27), mods: 'DT', rank: 'A', retries: 6 }]);
+  assert.ok(won.includes('[Extreme]（开了 DT，算上 mod 是 8.27 星）重开了 6 次，这个难度最后打过了（A）。'), won);
+}
 
 // ── 4. 字幕 / 气泡 / 只念，和语音 ─────────────────────────────────────────────
 {

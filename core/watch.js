@@ -518,7 +518,14 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
     const close = [...fails].filter((play) => !assistedMods(play.mods)).sort((a, b) => (b.progress || 0) - (a.progress || 0))[0];
     if (close && close.progress >= 0.9) parts.push(`${nameOf(close)}打到 ${percent(close.progress)} 失败了，差一点打完。`);
     const stuck = [...plays].sort((a, b) => b.retries - a.retries)[0];
-    if (stuck && stuck.retries >= 5) parts.push(`《${stuck.title}》重开了 ${stuck.retries} 次。`);
+    // 重开最多的那张：带上哪个难度、最后打没打过（2026-11-30：原来只写「重开了 9 次」，会被说成「9 次才打过」，其实那个难度没过，打过的是另一个难度）
+    if (stuck && stuck.retries >= 5) {
+      const same = plays.filter((play) => play.title === stuck.title && play.version === stuck.version);
+      const won = same.filter((play) => play.result === 'finish').at(-1);
+      const far = Math.max(...same.map((play) => play.progress || 0));
+      const other = won ? null : passed.find((play) => play.title === stuck.title && play.version !== stuck.version);
+      parts.push(`${headOf(stuck)}重开了 ${stuck.retries} 次，${won ? `这个难度最后打过了（${rankLabel(won.rank) || '?'}）` : `这个难度没打过（最远打到 ${percent(far)}）`}${other?.version ? `；同一首歌的 [${other.version}] 打过了` : ''}。`);
+    }
     try { return journal.append({ at: now, text: parts.join('') }) !== false; } catch { return false; }
   }
 
