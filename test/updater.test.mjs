@@ -106,6 +106,26 @@ const make = (fetchImpl, over = {}) => createUpdater({ currentVersion: '0.1.0', 
   assert.equal(up.status().phase, null, '能再点一次「更新」');
 }
 
+// ── 一直不回话（代理接了连接却不回）：超时报错，不一直停在「正在下载」/「检查中」（2026-11-30 复核发现）──
+{
+  const appDir = path.join(sandbox, '不回话', 'app');
+  fs.mkdirSync(appDir, { recursive: true });
+  const never = () => new Promise(() => {});
+  // 下载等不到响应头（假 fetch 连 signal 都不认，超时也要生效）
+  const up = make(async (url) => (url.includes('/releases/latest') ? json(200, rel()) : never()),
+    { exePath: path.join(appDir, 'TomoPet.exe'), tempDir: path.join(sandbox, '不回话'), stallMs: 80 });
+  await up.check();
+  await assert.rejects(up.install(), (e) => e.code === 'update.stalled');
+  assert.equal(up.status().phase, null, '能再点一次「更新」');
+  // 检查更新：响应头到了，正文一直不来
+  const slow = make(async () => ({ status: 200, ok: true, json: never }), { checkTimeoutMs: 80 });
+  await assert.rejects(slow.check({ manual: true }), (e) => e.code === 'update.offline');
+  assert.equal(slow.status().checking, false);
+  // 检查更新：响应头就不来
+  const silent = make(never, { checkTimeoutMs: 80 });
+  assert.equal((await silent.check()).error.code, 'update.offline');
+}
+
 // ── 真的下载、解压、核对、起脚本（Windows） ──────────────────────────────────
 if (isWin) {
   // 新版本的包：和 npm run package 一样，zip 里一层 TomoPet-0.2.0-win-x64 文件夹

@@ -151,6 +151,15 @@ function safeDirs(dir) {
   try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(dir, e.name)); } catch { return []; }
 }
 
+/** signal 一 abort 就 reject：和请求 race，不管 fetch 实现认不认 signal，超时都一定生效。 */
+function abortRejects(signal) {
+  return new Promise((_, reject) => {
+    const fail = () => reject(signal.reason ?? new Error('aborted'));
+    if (signal.aborted) fail();
+    else signal.addEventListener('abort', fail, { once: true });
+  });
+}
+
 /**
  * @param {object} deps
  * @param {string} deps.currentVersion
@@ -168,6 +177,7 @@ export function createUpdater({
   enabled = () => true, onChange = () => {}, log = () => {},
   repo = UPDATE_REPO, apiBase = 'https://api.github.com', platform = process.platform, pid = process.pid,
   run = execFile, spawnImpl = spawn, now = () => Date.now(), openWrite = (file) => fs.createWriteStream(file), scriptStartMs = 15_000,
+  checkTimeoutMs = CHECK_TIMEOUT_MS, stallMs = STALL_MS,
 }) {
   const canInstall = Boolean(isPackaged) && platform === 'win32';
   const state = { checking: false, phase: null, progress: null, latest: null, error: null, lastChecked: 0 };
@@ -195,21 +205,29 @@ export function createUpdater({
     if (state.phase) return status();
     state.checking = true;
     changed();
+    // 超时连读正文一起算（2026-11-30 复核发现：原来收到响应头就停表，正文卡住时手动检查一直转圈）
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), checkTimeoutMs);
+    const tooSlow = abortRejects(ctl.signal);
+    tooSlow.catch(() => {});
     try {
       let res;
-      const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), CHECK_TIMEOUT_MS);
       try {
-        res = await fetchImpl(`${apiBase}/repos/${repo}/releases/latest`, { headers: { 'User-Agent': 'TomoPet-updater', Accept: 'application/vnd.github+json' }, signal: ctl.signal });
+        res = await Promise.race([fetchImpl(`${apiBase}/repos/${repo}/releases/latest`, { headers: { 'User-Agent': 'TomoPet-updater', Accept: 'application/vnd.github+json' }, signal: ctl.signal }), tooSlow]);
       } catch (error) {
         throw codedError('update.offline', `连不上 GitHub：${String(error?.message ?? error).slice(0, 100)}`, '检查一下网络；GitHub 打不开的话要开代理（程序走系统代理）。');
-      } finally {
-        clearTimeout(timer);
       }
       if (res.status === 404) throw codedError('update.no-release', 'GitHub 上还没有发布过版本', '作者还没在 Releases 里发版本；或者仓库不是公开的。');
       if (res.status === 403 || res.status === 429) throw codedError('update.rate-limited', 'GitHub 暂时不让查（同一个网络查得太频繁）', '过一个小时再点「检查更新」。');
       if (!res.ok) throw codedError('update.http', `GitHub 返回 ${res.status}`, '过一会儿再试。');
-      const latest = readRelease(await res.json());
+      let body;
+      try {
+        body = await Promise.race([res.json(), tooSlow]);
+      } catch (error) {
+        if (!ctl.signal.aborted) throw error;
+        throw codedError('update.offline', `GitHub 回得太慢（${Math.round(checkTimeoutMs / 1000)} 秒没收完）`, '检查一下网络；GitHub 打不开的话要开代理（程序走系统代理）。');
+      }
+      const latest = readRelease(body);
       const wasAvailable = available() ? state.latest.version : '';
       state.latest = latest;
       state.error = null;
@@ -223,6 +241,7 @@ export function createUpdater({
       if (manual) throw error;
       return status();
     } finally {
+      clearTimeout(timer);
       state.checking = false;
       changed();
     }
@@ -231,10 +250,16 @@ export function createUpdater({
   /** 下载到 file：边下边算 sha256；大小、sha256 对不上就报错。 */
   async function download(asset, file) {
     let res;
+    // 等响应头也要有个头（2026-11-30 复核发现：代理接了连接却不回话时，一直停在「正在下载」，只能重开程序）
+    const ctl = new AbortController();
+    const headersTimer = setTimeout(() => ctl.abort(), stallMs);
     try {
-      res = await fetchImpl(asset.url, { headers: { 'User-Agent': 'TomoPet-updater' } });
+      res = await Promise.race([fetchImpl(asset.url, { headers: { 'User-Agent': 'TomoPet-updater' }, signal: ctl.signal }), abortRejects(ctl.signal)]);
     } catch (error) {
+      if (ctl.signal.aborted) throw codedError('update.stalled', '下载卡住了（一分钟都没有回应）', '检查一下网络或代理，再点一次「更新」。');
       throw codedError('update.offline', `下载新版本时连不上 GitHub：${String(error?.message ?? error).slice(0, 100)}`, '检查一下网络或代理，再点一次「更新」。');
+    } finally {
+      clearTimeout(headersTimer);
     }
     if (!res.ok || !res.body) throw codedError('update.http', `下载新版本失败（GitHub 返回 ${res.status}）`, '过一会儿再点一次「更新」。');
     const hash = crypto.createHash('sha256');
@@ -251,7 +276,7 @@ export function createUpdater({
       for (;;) {
         if (writeError) throw writeFailed();
         let stall;
-        const chunk = await Promise.race([reader.read(), new Promise((_, reject) => { stall = setTimeout(() => reject(codedError('update.stalled', '下载卡住了（一分钟没有动静）', '检查一下网络或代理，再点一次「更新」。')), STALL_MS); })]).finally(() => clearTimeout(stall));
+        const chunk = await Promise.race([reader.read(), new Promise((_, reject) => { stall = setTimeout(() => reject(codedError('update.stalled', '下载卡住了（一分钟没有动静）', '检查一下网络或代理，再点一次「更新」。')), stallMs); })]).finally(() => clearTimeout(stall));
         if (chunk.done) break;
         const buf = Buffer.from(chunk.value);
         hash.update(buf);
