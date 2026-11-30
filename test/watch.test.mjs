@@ -60,7 +60,12 @@ const event = (kind, extra = {}) => ({
   assert.ok(watch.describeEvent(event('combo', { mark: 500 })).includes('连击刚过 500'));
   assert.ok(watch.describeEvent(event('retry', { retries: 6, before: { progress: 0.8, acc: 95, miss: 4 } })).includes('第 6 次重开') && watch.describeEvent(event('retry', { retries: 6, before: { progress: 0.8 } })).includes('打到 80%'));
   assert.ok(watch.describeEvent(event('fail')).includes('没血了'));
-  assert.ok(watch.describeEvent(event('quit')).includes('打到一半退出了'));
+  // 退出：照真的进度说（2026-11-30，真机有打到 89%、92% 才退的，原来一律「打到一半」）
+  assert.ok(watch.describeEvent(event('quit')).includes('，打到一半左右退出了（打到 50%）'));
+  assert.ok(watch.describeEvent(event('quit', { progress: 0.92 })).includes('都快打完了，却退出了（打到 92%）'));
+  assert.ok(watch.describeEvent(event('quit', { progress: 0.72 })).includes('打了一大半退出了'));
+  assert.ok(watch.describeEvent(event('quit', { progress: 0.31 })).includes('打了不到一半就退出了'));
+  assert.ok(!watch.describeEvent(event('quit', { progress: 0.92 })).includes('一半'));
   assert.ok(watch.describeEvent(event('start', { retries: 3 })).includes('已经重开了 3 次'));
   assert.equal(watch.describeEvent({ kind: 'unknown', map: {} }), '');
   // 他 / 她 / TA：玩家的称呼在设置里改。

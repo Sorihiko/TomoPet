@@ -287,8 +287,12 @@ export function describeEvent(event, { pronoun = '他', rulers, mapInfo = null }
       return `${p}打完了${song}。成绩：评级 ${rankText(event.rank)}，准确率 ${event.acc}%，最大连击 ${event.peakCombo}${event.map.maxCombo ? ` / ${event.map.maxCombo}` : ''}，miss ${event.miss} 个${event.pp ? `，${event.pp}pp${assistedMods(event.mods) ? `（开了 ${assistedMods(event.mods)} 不算数）` : ''}` : ''}。${fcResult(event)}${event.retries ? `这张之前重开了 ${event.retries} 次。` : ''}${place}`;
     case 'fail':
       return `${p}打${song}的时候没血了，失败${where}。当时准确率 ${event.acc}%，miss ${event.miss} 个，最长 ${event.peakCombo} 连。${place}`;
-    case 'quit':
-      return `${p}打${song}打到一半退出了${where}。当时准确率 ${event.acc}%，miss ${event.miss} 个。`;
+    case 'quit': {
+      // 2026-11-30：照真的进度说（原来一律「打到一半」，真机有打到 89%、92% 才退的）
+      const pr = event.progress;
+      const how = typeof pr !== 'number' ? '中途退出了' : pr >= 0.85 ? '都快打完了，却退出了' : pr >= 0.6 ? '打了一大半退出了' : pr >= 0.4 ? '打到一半左右退出了' : '打了不到一半就退出了';
+      return `${p}打${song}，${how}${where}。当时准确率 ${event.acc}%，miss ${event.miss} 个。`;
+    }
     default:
       return '';
   }
