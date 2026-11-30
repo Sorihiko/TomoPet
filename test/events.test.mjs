@@ -103,6 +103,27 @@ import { MAP, frame, kinds } from './fixtures.mjs';
   assert.deepEqual([kinds(fail), fail[0].retries, fail[0].miss, Math.round(fail[0].progress * 100)], [['fail'], 2, 20, 54]);
 }
 {
+  // 失败画面上直接点重开（stable 的失败画面还是「打图」界面）：先报失败，再报重开。
+  const tracker = createOsuTracker();
+  const feed = (options, now) => tracker.feed(normalizeSnapshot(frame(options)), now);
+  feed({ time: 0, failed: false }, 0);
+  feed({ time: 30_000, score: 5000, combo: 40, hp: 90, failed: false }, 1);
+  assert.deepEqual(kinds(feed({ time: 40_000, score: 5100, combo: 0, maxCombo: 40, hp: 0, miss: 20, acc: 80, failed: true }, 2)), [], '失败画面还在打图界面');
+  feed({ time: 40_000, score: 5100, combo: 0, maxCombo: 40, hp: 0, miss: 20, acc: 80, failed: true }, 3);
+  const again = feed({ time: 200, score: 0, combo: 0, failed: false }, 4);
+  assert.deepEqual(kinds(again), ['fail', 'retry']);
+  assert.deepEqual([again[0].miss, again[0].acc, Math.round(again[0].progress * 100), again[0].retries], [20, 80, 39, 0], '失败事件带的是失败那一把的数');
+  assert.deepEqual([again[1].retries, again[1].before.miss, tracker.current().retries, tracker.current().miss], [1, 20, 1, 0]);
+  // 新的一把干干净净：之后退出算退出，不是失败。
+  feed({ time: 20_000, score: 3000, combo: 30, hp: 100, failed: false }, 5);
+  assert.deepEqual(kinds(feed({ state: 5, failed: false }, 6)), ['quit']);
+  // 没失败时重开还是只有重开（上面那段已经测过；这里换成有失败标记的 tosu）。
+  const plain = createOsuTracker();
+  plain.feed(normalizeSnapshot(frame({ time: 0, failed: false })), 0);
+  plain.feed(normalizeSnapshot(frame({ time: 30_000, score: 5000, combo: 40, hp: 0, failed: false })), 1);
+  assert.deepEqual(kinds(plain.feed(normalizeSnapshot(frame({ time: 200, score: 0, combo: 0, failed: false })), 2)), ['retry'], 'NoFail 下血条到 0 不算失败');
+}
+{
   // 中途退出（血条没掉到 0）；没有结算界面但打到了结尾也算打完。
   const tracker = createOsuTracker();
   tracker.feed(normalizeSnapshot(frame({ time: 0 })), 0);

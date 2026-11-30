@@ -357,6 +357,9 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
       if (snapshot.map.timeLive < run.maxTime - 5000 && play.score < run.score && play.combo <= 1) {
         const retries = run.retries + 1;
         const before = { progress: run.progress, acc: run.acc, miss: run.miss, peakCombo: run.peakCombo };
+        // stable 的失败画面还算「打图」界面，在那儿点重开不会经过上面的 end()：先把失败的这一把报成失败（2026-11-30）。
+        // 这时还没 absorb 这一帧，失败事件带的是失败那一把的数。
+        if (run.failFlagSeen ? run.failed : run.hpZero) events.push(...end(snapshot, now));
         begin(snapshot, now, retries, true);
         absorb(snapshot);
         events.push(base('retry', now, { before }));
