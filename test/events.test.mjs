@@ -86,6 +86,34 @@ import { MAP, frame, kinds } from './fixtures.mjs';
   assert.deepEqual([fc.kind, fc.fullCombo, fc.rank], ['finish', true, 'S']);
 }
 {
+  // 全连 = 连击从头到尾没断（2026-11-30 用户：漏几个滑条尾、最大连击比图上少一点也是全连，不是只有满连击才算）
+  const play = (frames) => {
+    const tracker = createOsuTracker();
+    const feed = (options, now) => tracker.feed(normalizeSnapshot(frame(options)), now);
+    feed({ time: 0 }, 0);
+    const mid = frames.map((options, i) => feed(options, i + 1)).flat();
+    return { mid, end: feed({ state: 7, results: { rank: 'S', score: 9, accuracy: 98.3, hits: { 0: 0 }, maxCombo: frames.at(-1).maxCombo } }, 99)[0] };
+  };
+  // 0 miss、没断过滑条，漏了 11 个滑条尾（Heartbit 那把的样子：最大连击比图上少 11）
+  const tails = play([{ time: 50_000, score: 5, combo: 600 }, { time: 100_900, score: 9, combo: 789, maxCombo: 789 }]);
+  assert.deepEqual([tails.end.fullCombo, tails.end.fcAlive, tails.end.sliderBreaks], [true, true, 0], '漏滑条尾不断连，算全连');
+  assert.ok(tails.mid.length && tails.mid.every((e) => e.fcAlive === true), '打的过程中全连还在');
+  // 0 miss，但滑条断过一次：不算全连，结束事件带着滑条断的次数
+  const slid = play([{ time: 30_000, score: 3, combo: 300 }, { time: 31_000, score: 3, combo: 0, maxCombo: 300, sb: 1 }, { time: 60_000, score: 6, combo: 510, maxCombo: 510, sb: 1 }, { time: 100_900, score: 9, combo: 600, maxCombo: 600, sb: 1 }]);
+  assert.deepEqual([slid.end.fullCombo, slid.end.fcAlive, slid.end.miss, slid.end.sliderBreaks], [false, false, 0, 1]);
+  const after = slid.mid.find((e) => e.kind === 'combo' && e.mark === 500);
+  assert.deepEqual([after.fcAlive, after.sliderBreaks, after.miss], [false, 1, 0], '滑条断过之后的事件知道全连没了');
+  // 连击掉到 0、计数没跟上（miss / 滑条断都没多）：连击还是断过，不算全连
+  const dropped = play([{ time: 30_000, score: 3, combo: 300 }, { time: 31_000, score: 3, combo: 0, maxCombo: 300 }, { time: 100_900, score: 9, combo: 400, maxCombo: 400 }]);
+  assert.deepEqual([dropped.end.fullCombo, dropped.end.fcAlive], [false, false]);
+  // 失败 / 退出也带滑条断的次数和全连状态
+  const tracker = createOsuTracker();
+  tracker.feed(normalizeSnapshot(frame({ time: 0 })), 0);
+  tracker.feed(normalizeSnapshot(frame({ time: 30_000, score: 3, combo: 80, sb: 2 })), 1);
+  const [quit] = tracker.feed(normalizeSnapshot(frame({ state: 5 })), 2);
+  assert.deepEqual([quit.kind, quit.sliderBreaks, quit.fcAlive], ['quit', 2, false]);
+}
+{
   // 重开：时间倒回去、分数清零。重开次数累计；重开后还是同一把的延续。
   const tracker = createOsuTracker();
   const feed = (options, now) => tracker.feed(normalizeSnapshot(frame(options)), now);

@@ -156,6 +156,11 @@ export function standingOf(snapshot) {
 
 /** 满分的评级（带 HD / FL 的写法也算）：这种一把的分数是固定的，见 createOsuTracker 里的 finishes。 */
 const PERFECT_RANKS = new Set(['X', 'XH', 'SS', 'SSH']);
+/**
+ * 全连（FC）还在不在：一个 miss、一次滑条断都没有，连击也从没断过（2026-11-30 用户定的：
+ * 不是只有满连击才算全连，从头到尾连击没断、只是漏了几个滑条尾，最大连击比图上少一点，也是全连）。
+ */
+const fcAliveOf = (run) => run.miss === 0 && run.sliderBreaks === 0 && !run.broken;
 /** 比 mod 用：不管顺序、大小写和分隔符（HDDT 和 DT,HD 是一回事）。 */
 const modsKey = (mods) => (String(mods || '').toUpperCase().match(/[A-Z0-9]{2}/g) || []).sort().join('');
 
@@ -199,6 +204,9 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
     pp: run.pp,
     combo: run.combo,
     peakCombo: run.peakCombo,
+    sliderBreaks: run.sliderBreaks,
+    // 到这一刻为止全连还在不在（见 fcAliveOf）
+    fcAlive: fcAliveOf(run),
     ...extra,
   });
 
@@ -222,6 +230,8 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
       n100: 0,
       n50: 0,
       sliderBreaks: 0,
+      // 连击断过没有（断了就不可能全连了）
+      broken: false,
       score: 0,
       acc: snapshot.play.acc,
       rank: '',
@@ -323,6 +333,8 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
       const rank = (hasResults && results.rank) || run.rank;
       const mods = (hasResults && results.mods) || run.mods;
       const done = { key: run.key, scores, miss, maxCombo, mods: modsKey(mods) };
+      // 全连看连击断没断过，不看最大连击够不够图上的满连击（漏滑条尾不断连，见 fcAliveOf）
+      const fullCombo = miss === 0 && fcAliveOf(run);
       // 全连（含 SS）不比：lazer 的计分里两次全连只要 100 / 50 个数一样，分数、miss、最大连击就全一样，
       // 分数对上说明不了是回放（复核发现）。宁可自己全连的回放多记一次，也不能把真打的全连当成回放丢掉（2026-11-30）
       const perfect = (miss === 0 && run.sliderBreaks === 0)
@@ -340,7 +352,8 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
         rank,
         pp: (hasResults && results.pp) || run.pp,
         mods,
-        fullCombo: miss === 0 && run.sliderBreaks === 0 && run.map.maxCombo > 0 && maxCombo >= run.map.maxCombo - 1,
+        fullCombo,
+        fcAlive: fullCombo,
         place,
       }));
     } else {
@@ -394,7 +407,7 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
         const slid = play.sliderBreaks > run.sliderBreaks;
         const broke = play.combo < lost && (missed || slid || play.combo === 0);
         // 这一把到现在为止一个都没漏过：这一断，全连（FC）就没了。不管断在多长的连击上都值得说一句。
-        const fcLost = broke && run.miss === 0 && run.sliderBreaks === 0 && !run.broken;
+        const fcLost = broke && fcAliveOf(run);
         const crossed = COMBO_MARKS.filter((mark) => lost < mark && play.combo >= mark && !run.marks.has(mark));
         absorb(snapshot);
         if (broke) run.broken = true;
