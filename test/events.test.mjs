@@ -153,24 +153,24 @@ import { MAP, frame, kinds } from './fixtures.mjs';
   const quick = createOsuTracker();
   for (const at of [0, 10]) {
     quick.feed(normalizeSnapshot(frame({ time: 0 })), at);
-    quick.feed(normalizeSnapshot(frame({ time: 100_500, score: 777_777, combo: 400, maxCombo: 400, miss: 2, acc: 96 })), at + 1);
+    quick.feed(normalizeSnapshot(frame({ time: 101_200, score: 777_777, combo: 400, maxCombo: 400, miss: 2, acc: 96 })), at + 1);
     const [done] = quick.feed(normalizeSnapshot(frame({ state: 5 })), at + 2);
     assert.deepEqual([done.kind, done.replay], ['finish', at === 10], `第 ${at / 10 + 1} 遍`);
   }
   // 别的图上同样的分数不算。
   const other = createOsuTracker();
   other.feed(normalizeSnapshot(frame({ time: 0 })), 0);
-  other.feed(normalizeSnapshot(frame({ time: 100_500, score: 777_777, combo: 400, maxCombo: 400, miss: 2 })), 1);
+  other.feed(normalizeSnapshot(frame({ time: 101_200, score: 777_777, combo: 400, maxCombo: 400, miss: 2 })), 1);
   other.feed(normalizeSnapshot(frame({ state: 5 })), 2);
   const OTHER = { ...MAP, checksum: 'other' };
   other.feed(normalizeSnapshot(frame({ time: 0, map: OTHER })), 3);
-  other.feed(normalizeSnapshot(frame({ time: 100_500, map: OTHER, score: 777_777, combo: 400, maxCombo: 400, miss: 2 })), 4);
+  other.feed(normalizeSnapshot(frame({ time: 101_200, map: OTHER, score: 777_777, combo: 400, maxCombo: 400, miss: 2 })), 4);
   assert.equal(other.feed(normalizeSnapshot(frame({ state: 5, map: OTHER })), 5)[0].replay, false);
   // 同一张图同样的分数，但 miss / 最大连击 / mod 不一样：是另打的一把，不是回放。
   const near = createOsuTracker();
   const nearOnce = (at, options) => {
     near.feed(normalizeSnapshot(frame({ time: 0, mods: options.mods })), at);
-    near.feed(normalizeSnapshot(frame({ time: 100_500, score: 777_777, combo: 400, maxCombo: 400, miss: 2, ...options })), at + 1);
+    near.feed(normalizeSnapshot(frame({ time: 101_200, score: 777_777, combo: 400, maxCombo: 400, miss: 2, ...options })), at + 1);
     return near.feed(normalizeSnapshot(frame({ state: 5 })), at + 2)[0];
   };
   nearOnce(0, {});
@@ -199,7 +199,7 @@ import { MAP, frame, kinds } from './fixtures.mjs';
   const quick = createOsuTracker();
   for (const at of [0, 10]) {
     quick.feed(normalizeSnapshot(frame({ time: 0 })), at);
-    quick.feed(normalizeSnapshot(frame({ time: 100_500, score: 1_000_000, combo: 800, maxCombo: 800 })), at + 1);
+    quick.feed(normalizeSnapshot(frame({ time: 101_200, score: 1_000_000, combo: 800, maxCombo: 800 })), at + 1);
     const [done] = quick.feed(normalizeSnapshot(frame({ state: 5 })), at + 2);
     assert.deepEqual([done.kind, done.replay], ['finish', false], `第 ${at / 10 + 1} 遍 SS`);
   }
@@ -241,9 +241,25 @@ import { MAP, frame, kinds } from './fixtures.mjs';
   tracker.feed(normalizeSnapshot(frame({ time: 40_000, score: 5, combo: 30, hp: 150 })), 1);
   assert.deepEqual(kinds(tracker.feed(normalizeSnapshot(frame({ state: 0 })), 2)), ['quit']);
   tracker.feed(normalizeSnapshot(frame({ time: 0 })), 3);
-  tracker.feed(normalizeSnapshot(frame({ time: 100_500, score: 5, combo: 400, maxCombo: 400, hp: 150, acc: 96 })), 4);
+  tracker.feed(normalizeSnapshot(frame({ time: 101_200, score: 5, combo: 400, maxCombo: 400, hp: 150, acc: 96 })), 4);
   const [end] = tracker.feed(normalizeSnapshot(frame({ state: 5 })), 5);
   assert.deepEqual([end.kind, end.acc, end.peakCombo], ['finish', 96, 400]);
+  // 快打完（98%）时退回选歌：是退出，带真的进度，不是打完（2026-11-30：原来 97% 以上就当打完，还记了实时的评级和 pp）
+  tracker.feed(normalizeSnapshot(frame({ time: 0 })), 6);
+  tracker.feed(normalizeSnapshot(frame({ time: 99_000, score: 5, combo: 300, hp: 150, acc: 95 })), 7);
+  const [late] = tracker.feed(normalizeSnapshot(frame({ state: 5 })), 8);
+  assert.deepEqual([late.kind, Math.round(late.progress * 100)], ['quit', 98]);
+  // tosu 给了物件数：物件全判完了，时间还差一点没走到最后一个物件，也算打完
+  const COUNTED = { ...MAP, stats: { ...MAP.stats, objects: { total: 500 } } };
+  const hits = (n300, miss = 0) => ({ map: COUNTED, score: 5, combo: 200, hp: 150, acc: 97, n100: 10, miss, n300 });
+  const counted = createOsuTracker();
+  const cfeed = (options, now) => counted.feed(normalizeSnapshot(frame(options)), now);
+  cfeed({ map: COUNTED, time: 0 }, 0);
+  cfeed({ ...hits(488, 2), time: 100_200 }, 1);
+  assert.equal(cfeed({ state: 5, map: COUNTED }, 2)[0].kind, 'finish', '488 + 10 + 2 = 500 个物件都判过了');
+  cfeed({ map: COUNTED, time: 0 }, 3);
+  cfeed({ ...hits(470, 2), time: 100_200 }, 4);
+  assert.equal(cfeed({ state: 5, map: COUNTED }, 5)[0].kind, 'quit', '还有物件没判：退出');
   // 打着打着换了图（不该发生，但数据乱了也不能把两把混在一起）。
   tracker.feed(normalizeSnapshot(frame({ time: 0 })), 6);
   const swapped = tracker.feed(normalizeSnapshot(frame({ time: 0, map: { ...MAP, checksum: 'other', title: 'OTHER', titleUnicode: 'OTHER' } })), 7);

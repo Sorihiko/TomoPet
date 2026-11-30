@@ -78,6 +78,8 @@ export function normalizeSnapshot(raw) {
       starsReading: Math.round(num(beatmap.stats?.stars?.reading) * 100) / 100,
       sliderFactor: Math.round(num(beatmap.stats?.stars?.sliderFactor) * 1000) / 1000,
       maxCombo: Math.round(num(beatmap.stats?.maxCombo)),
+      // 图上一共几个物件（圈 + 滑条 + 转盘）；读不到是 0。判断「打完没有」用（见 end()）
+      objects: Math.round(num(beatmap.stats?.objects?.total)),
       // 下面这几样 tosu 给的都是算上当前 mod 之后的（tosu 源码：commonBPM = bpm × clockRate；AR / CS 的 converted 在套用 mod 之后算）。
       bpm: Math.round(num(beatmap.stats?.bpm?.common || beatmap.stats?.bpm?.max)),
       bpmMin: Math.round(num(beatmap.stats?.bpm?.min)),
@@ -103,6 +105,7 @@ export function normalizeSnapshot(raw) {
       // tosu 自己给的「这一把失败了」（真机上的 tosu 有这个字段；老版本没有时是 null，退回看血条）。
       failed: typeof play.failed === 'boolean' ? play.failed : null,
       miss: Math.round(num(play.hits?.['0'])),
+      n300: Math.round(num(play.hits?.['300'])),
       n100: Math.round(num(play.hits?.['100'])),
       n50: Math.round(num(play.hits?.['50'])),
       sliderBreaks: Math.round(num(play.hits?.sliderBreaks)),
@@ -227,6 +230,7 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
       combo: 0,
       peakCombo: 0,
       miss: 0,
+      n300: 0,
       n100: 0,
       n50: 0,
       sliderBreaks: 0,
@@ -259,6 +263,7 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
     run.combo = play.combo;
     run.peakCombo = Math.max(run.peakCombo, play.combo, play.maxCombo);
     run.miss = play.miss;
+    run.n300 = play.n300;
     run.n100 = play.n100;
     run.n50 = play.n50;
     run.sliderBreaks = play.sliderBreaks;
@@ -321,7 +326,10 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
     const hasResults = snapshot.state === 'results' && (results.rank || results.score > 0)
       && run.score > 0 && results.score >= run.score && results.score - run.score <= Math.max(20_000, run.score * 0.05)
       && results.miss >= run.miss && results.miss <= run.miss + 3;
-    const reachedEnd = run.progress !== null && run.progress >= 0.97;
+    // 没进结算界面（有的版本会跳过）也算打完的条件：每个物件都判过了，或者时间走过了最后一个物件。
+    // 2026-11-30：原来打到 97% 就算，最后几秒退回选歌也报成「打完了」、记成绩、带上实时的评级和 pp——退出了 osu! 什么都不给
+    const judged = run.n300 + run.n100 + run.n50 + run.miss;
+    const reachedEnd = (run.map.objects > 0 && judged >= run.map.objects) || (run.progress !== null && run.progress >= 1);
     // 有 tosu 的失败标记就只信它（开了 NoFail 时血条到 0 不算失败）；没有才看血条。
     const failed = run.failFlagSeen ? run.failed : run.hpZero;
     const place = run.multi && run.place ? { rank: run.place.rank, players: run.place.players } : null;
