@@ -3,7 +3,7 @@
  * 不连真的 tosu：喂假的对局数据。
  */
 import assert from 'node:assert/strict';
-import { createOsuTracker, normalizeSnapshot, progressOf, standingOf } from '../core/events.js';
+import { createOsuTracker, isSilverRank, normalizeSnapshot, progressOf, rankLabel, standingOf } from '../core/events.js';
 import { MAP, frame, kinds } from './fixtures.mjs';
 // ── 1. 认数据 ────────────────────────────────────────────────────────────────
 {
@@ -21,6 +21,13 @@ import { MAP, frame, kinds } from './fixtures.mjs';
   for (const [state, expected] of [[{ number: 2 }, 'play'], [{ name: 'play' }, 'play'], [{ number: 7 }, 'results'], [{ name: 'ResultScreen' }, 'results'], [{ name: 'songSelect' }, 'select'], [{ number: 0, name: 'Menu' }, 'menu'], [{ number: 99, name: 'x' }, 'other']]) {
     assert.equal(normalizeSnapshot({ state }).state, expected, JSON.stringify(state));
   }
+}
+
+{
+  // 评级代号翻成玩家说的评级（2026-11-30：「评级 SH」「评级 X」原样给了模型）
+  const codes = ['X', 'XH', 'SSH', 'SS', 'SH', 'S', 'A', 'B', 'C', 'D', 'xh', ' sh ', '', null, undefined, 'F'];
+  assert.deepEqual(codes.map(rankLabel), ['SS', 'SS', 'SS', 'SS', 'S', 'S', 'A', 'B', 'C', 'D', 'SS', 'S', '', '', '', '']);
+  assert.deepEqual(['XH', 'SH', 'SSH', 'X', 'S', ''].map(isSilverRank), [true, true, true, false, false, false]);
 }
 
 // ── 2. 认时刻 ────────────────────────────────────────────────────────────────

@@ -160,6 +160,18 @@ export function standingOf(snapshot) {
 /** 满分的评级（带 HD / FL 的写法也算）：这种一把的分数是固定的，见 createOsuTracker 里的 finishes。 */
 const PERFECT_RANKS = new Set(['X', 'XH', 'SS', 'SSH']);
 /**
+ * tosu 给的评级是 osu! 内部代号：X = SS，XH = 银色 SS，SH = 银色 S（银色只是开了 HD / FL，和 SS / S 同一档）。
+ * 给模型、写小结时用这个翻成 SS / S / A / B / C / D；认不出（空的、F）返回 ''。存的成绩里照旧留原代号（设置页按它上色）。2026-11-30
+ */
+const RANK_LABELS = { X: 'SS', XH: 'SS', SS: 'SS', SSH: 'SS', SH: 'S', S: 'S', A: 'A', B: 'B', C: 'C', D: 'D' };
+export function rankLabel(code) {
+  return RANK_LABELS[String(code ?? '').trim().toUpperCase()] || '';
+}
+/** 是不是银色的评级（XH / SSH / SH：开了 HD 或 FL）。 */
+export function isSilverRank(code) {
+  return ['XH', 'SSH', 'SH'].includes(String(code ?? '').trim().toUpperCase());
+}
+/**
  * 全连（FC）还在不在：一个 miss、一次滑条断都没有，连击也从没断过（2026-11-30 用户定的：
  * 不是只有满连击才算全连，从头到尾连击没断、只是漏了几个滑条尾，最大连击比图上少一点，也是全连）。
  */
