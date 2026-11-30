@@ -647,6 +647,40 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
 }
 
 {
+  // 断连那句还在写，他就重开了：那句是上一把的，写好也不说；第 3 次重开那句排着，接着说（2026-11-30）。
+  fs.rmSync(PLAYS, { force: true });
+  const { state, calls, service } = harness();
+  state.reply = (n) => `LINE_${n}`;
+  await service.handleEvent(event('start', { at: state.clock }));
+  state.clock += 60_000;
+  let release;
+  state.onComplete = () => new Promise((resolve) => { release = resolve; });
+  const broke = service.handleEvent(event('combo-break', { at: state.clock, lostCombo: 400 }));
+  await tick(10);
+  state.clock += 500;
+  assert.deepEqual(await service.handleEvent(event('retry', { at: state.clock, retries: 3, before: { progress: 0.6, miss: 1 } })), { said: false, reason: 'queued' });
+  state.onComplete = null;
+  release();
+  assert.equal((await broke).reason, 'stale', '上一把的断连那句不说了');
+  await tick(30);
+  assert.ok(calls.logs.some((l) => l.startsWith('[osu] 没说成（断连）：写好时这一把已经结束了')), calls.logs.join('\n'));
+  assert.deepEqual(calls.subtitles.map((line) => line.text), ['LINE_1', 'LINE_3'], '重开那句说出来了');
+  assert.ok(calls.complete.at(-1).user.includes('第 3 次重开'));
+
+  // 正在说结束那句（失败画面上点重开：失败和重开同一帧来）：重开不排，失败那句已经在说这一把了。
+  state.clock += 60_000;
+  state.onComplete = () => new Promise((resolve) => { release = resolve; });
+  const failed = service.handleEvent(event('fail', { at: state.clock }));
+  await tick(10);
+  assert.deepEqual(await service.handleEvent(event('retry', { at: state.clock, retries: 6, before: {} })), { said: false, reason: 'busy' });
+  state.onComplete = null;
+  release();
+  assert.equal((await failed).said, true, '失败那句不受重开影响');
+  await tick(30);
+  assert.equal(calls.complete.length, 4);
+}
+
+{
   // 休息段：不占每首的名额、间隔短，但一首最多两次、话可以长一点；掉准度和名次变化按打图中的普通规矩走。
   fs.rmSync(PLAYS, { force: true });
   const { state, calls, service } = harness({ config: { perSongMax: 1 } });

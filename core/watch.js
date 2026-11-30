@@ -281,8 +281,10 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
   let skipped = [];
   let lastSaidAt = 0;
   let busy = false;
+  // 排着的结束事件（或重开，见 handleEvent）；正在写的是哪件事。
   let pendingEnd = null;
-  // 每结束一把加一：模型写打图中的那句话时，如果这一把已经结束了，那句话就过时了。
+  let saying = null;
+  // 每结束一把加一（重开也算结束了上一把）：模型写打图中的那句话时，如果这一把已经结束了，那句话就过时了。
   let endSeq = 0;
   // 角色的姿势：在不在打图（打图时专注、休息段喝水），上一次告诉 OBS 页面「还在打」是什么时候（心跳，见 sync）。
   let playing = false;
@@ -539,6 +541,7 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
     const logWhen = (extra = {}) => log(`[osu]   当时：${[contextOf(event), timingOf({ eventAt: event.at, saidAt: d.now(), llmMs, ttsMs, ttsFail, model: result?.model, input: result?.usage?.input, output: result?.usage?.output, ...extra })].filter(Boolean).join('｜')}`);
     // 多人房超人 / 被超时模型拿到了对方的名字，写出来的话里可能带着：进日志前换成「对方」（日志里不写别人的名字）
     const forLog = (text) => hideNames(text, event.names);
+    saying = event;
     try {
       if (wcfg.output === 'bubble' && !petVisible() && !counterShowing()) await locateCounter();
       preflight(wcfg);
@@ -637,6 +640,8 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
       log(`[osu] 没说成（${kindLabel}，${lastError.code}）：${lastError.error}`);
       try { logWhen({ dropped: true }); } catch {}
       return { ok: false, reason: lastError.code };
+    } finally {
+      saying = null;
     }
   }
 
@@ -685,7 +690,8 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
       const key = `${event.map.title}|${event.map.version}`;
       if (song.key !== key) song = { key, said: 0, breakSaid: 0 };
     }
-    if (END_KINDS.has(event.kind)) endSeq += 1;
+    // 重开也结束了上一把：上一把里还在写的那句（断连之类）写好了也不说（2026-11-30：原来会在新的一把开头冒出来）。
+    if (END_KINDS.has(event.kind) || event.kind === 'retry') endSeq += 1;
     if (END_KINDS.has(event.kind) && !event.replay && (event.kind !== 'quit' || event.progress >= 0.1)) recordPlay(event);
     // 每一局的开头和结尾各一行：日志能一局一局地读（2026-11-23 用户要的）
     if (event.kind === 'start') log(`[osu] 开局：${startLine(event)}`);
@@ -700,7 +706,10 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
     }
     if (busy) {
       // 正在写上一句：打图中的事就算了；结束的事排着（只留最新的一个）。
-      if (!END_KINDS.has(event.kind)) { noteSkip(event, 'busy', now); return { said: false, reason: 'busy' }; }
+      // 重开也排着：正在写的那句是上一把的，写好也会丢掉，不能让它把重开那句挤掉（2026-11-30）。
+      // 但不顶掉排着的结束事件；正在写的是结束那句（比如失败画面上点重开）也不排，那句已经在说这一把了。
+      const queue = END_KINDS.has(event.kind) || (event.kind === 'retry' && !pendingEnd && !END_KINDS.has(saying?.kind));
+      if (!queue) { noteSkip(event, 'busy', now); return { said: false, reason: 'busy' }; }
       if (pendingEnd) noteSkip(pendingEnd, 'replaced', now);
       pendingEnd = event;
       log(`[osu] 排着（${kindLabelOf(event)}）：她正在说上一句，说完接着说`);
