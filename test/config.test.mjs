@@ -85,6 +85,21 @@ assert.ok(!store.dataDir().includes('.dsh'), '不碰 ~/.dsh');
   expectCode(() => config.save({ watch: { enabled: true } }), 'config.unreadable');
   assert.equal(fs.readFileSync(CONFIG_FILE(), 'utf8'), '[1,2,3]');
   assert.deepEqual(config.get().watch, DEFAULTS.watch, '读的时候回落到默认值，不抛');
+  // 解析不了的（手改多了个逗号、断电留下半个 / 全是 0 的文件）也一样：不拿 {} 覆盖掉原来的设置和密钥。
+  for (const broken of ['{"llm":{"apiKey":"sk-real"},', '\0\0\0\0', '']) {
+    fs.writeFileSync(CONFIG_FILE(), broken);
+    expectCode(() => config.save({ pet: { x: 10, y: 10 } }), 'config.unreadable');
+    assert.equal(fs.readFileSync(CONFIG_FILE(), 'utf8'), broken, '坏文件原样留着');
+    assert.equal(config.get().llm.apiKey, '', '读的时候回落到默认值，不抛');
+  }
+  // 带 BOM 的照样能读能改。
+  fs.writeFileSync(CONFIG_FILE(), '﻿{"persona":{"name":"小鲸"}}');
+  config.save({ watch: { minGapSec: 30 } });
+  assert.deepEqual([config.get().persona.name, config.get().watch.minGapSec], ['小鲸', 30]);
+  // 文件不存在：当空的，照常能存。
+  fs.rmSync(CONFIG_FILE());
+  assert.equal(config.save({ watch: { minGapSec: 40 } }).changed, true);
+  assert.equal(config.get().watch.minGapSec, 40);
   fs.writeFileSync(CONFIG_FILE(), '{}');
   // 备份只留最近 10 份。
   for (let i = 0; i < 14; i += 1) createConfigStore({ now: () => 1_800_000_000_000 + i * 1000 }).save({ watch: { minGapSec: 20 + i } });

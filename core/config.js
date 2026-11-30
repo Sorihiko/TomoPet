@@ -7,7 +7,8 @@
  *
  * 规则来源：SurfCore lib/osu/watch.js 的 osuWatchConfig / saveOsuWatchConfig（照搬收敛范围和本机地址限制）。
  */
-import { backupFile, codedError, dataPath, isPlainObject, readJson, writeJsonAtomic } from './store.js';
+import fs from 'node:fs';
+import { backupFile, codedError, dataPath, isPlainObject, writeJsonAtomic } from './store.js';
 
 export const DEFAULT_TOSU_URL = 'ws://127.0.0.1:24050/websocket/v2';
 
@@ -219,9 +220,17 @@ export function safeStorageBox(safeStorage) {
  * @param {() => number} [opts.now]
  */
 export function createConfigStore({ secretBox = plainSecretBox, now = Date.now } = {}) {
+  // 没有文件 → {}（用默认值）；有文件但读不出来 / 解析不了 / 不是对象 → null（save 拒绝写）。
+  // 2026-11-30：原来解析失败也当 {}，下一次拖动角色记位置就把整份设置（连密钥）覆盖成只剩 pet 一段，备份也很快轮掉。
   function readRaw() {
-    const raw = readJson(CONFIG_FILE(), {});
-    return isPlainObject(raw) ? raw : null;
+    let text;
+    try { text = fs.readFileSync(CONFIG_FILE(), 'utf8'); } catch (error) { return error?.code === 'ENOENT' ? {} : null; }
+    try {
+      const raw = JSON.parse(text.replace(/^﻿/, ''));
+      return isPlainObject(raw) ? raw : null;
+    } catch {
+      return null;
+    }
   }
 
   /** 完整设置，密钥已解密成明文（只给服务内部用，别发给界面）。 */
@@ -266,7 +275,7 @@ export function createConfigStore({ secretBox = plainSecretBox, now = Date.now }
     }
     if (!Object.keys(clean).length) return { changed: false, backup: null };
     const raw = readRaw();
-    if (raw === null) throw codedError('config.unreadable', 'config.json 不是一个对象，没有改动它', `先检查 ${CONFIG_FILE()} 的内容（或者删掉它，用默认设置重来）。`);
+    if (raw === null) throw codedError('config.unreadable', 'config.json 读不出来（内容坏了，或者不是一个对象），没有改动它', `先检查 ${CONFIG_FILE()} 的内容（或者删掉它，用默认设置重来）。`);
     const next = { ...raw };
     for (const [section, fields] of Object.entries(clean)) next[section] = { ...(isPlainObject(raw[section]) ? raw[section] : {}), ...fields };
     const backup = backupFile(CONFIG_FILE(), 'config', { now });
