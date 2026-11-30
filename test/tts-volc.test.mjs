@@ -49,6 +49,12 @@ const expectCode = async (promise, code) => assert.rejects(promise, (error) => {
   assert.equal(speakableText('第12个'), '第十二个');
   assert.equal(speakableText('1，024 combo'), '1，024 combo', '中文逗号多半是列举：不拼起来，也不只换后半截');
   assert.equal(speakableText('1,2个'), '1,2个', '不是千分位的逗号：后半截也不动');
+  // 逗号前面不是数字：那只是句子里的停顿，后面的数字照换（2026-11-30）。
+  assert.equal(speakableText('可惜，998 combo断了'), '可惜，九百九十八 combo断了');
+  assert.equal(speakableText('断了，2个miss'), '断了，两个miss');
+  assert.equal(speakableText('可惜,998连'), '可惜,九百九十八连');
+  assert.equal(speakableText('可惜，1,024 combo断了'), '可惜，一千零二十四 combo断了');
+  assert.equal(speakableText('断了,1,000个'), '断了,一千个');
 }
 {
   const cases = [[0, '零'], [1, '一'], [10, '十'], [11, '十一'], [20, '二十'], [105, '一百零五'], [110, '一百一十'], [1000, '一千'], [1005, '一千零五'], [1050, '一千零五十'], [10000, '一万'], [10001, '一万零一'], [10100, '一万零一百'], [21000, '二万一千'], [110000, '十一万'], [1234567, '一百二十三万四千五百六十七'], [99999999, '九千九百九十九万九千九百九十九']];
