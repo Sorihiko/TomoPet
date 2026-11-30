@@ -65,9 +65,11 @@ const expectCode = async (promise, code) => assert.rejects(promise, (error) => {
   assert.equal(speakableText('240 BPM 好快'), '二百四十 BPM 好快');
   assert.equal(speakableText('99.5acc'), '99点五acc', '小数照旧');
   assert.equal(speakableText('97.42%acc'), '百分之97点四二acc');
-  assert.equal(speakableText('1135/1146连，差一点'), '一千一百三十五连，满连一千一百四十六，差一点');
-  assert.equal(speakableText('1135 / 1146 combo'), '一千一百三十五 combo，满连一千一百四十六');
-  assert.equal(speakableText('1135/1146x'), '一千一百三十五连，满连一千一百四十六');
+  assert.equal(speakableText('1135/1146连，差一点'), '一千一百三十五连，这图最多一千一百四十六连，差一点');
+  assert.equal(speakableText('1135 / 1146 combo'), '一千一百三十五 combo，这图最多一千一百四十六连');
+  assert.equal(speakableText('1135/1146x'), '一千一百三十五连，这图最多一千一百四十六连');
+  // 最大连击不说「满连」（2026-11-30）：「满连」就是全连，可漏几个滑条尾也算全连，「1140/1146x 全连！」会念得自相矛盾。
+  assert.equal(speakableText('1140/1146x 全连！'), '一千一百四十连，这图最多一千一百四十六连 全连！');
   assert.equal(speakableText('最大连击 1135 / 1146'), '最大连击 一千一百三十五，一共一千一百四十六');
   // 不该动的：日期、分数、倍速、分辨率、大小写字母混着的、只能换半截的。
   // x 前面隔了空格的不算连击（2026-11-30）：「1920 x 1080」原来念成「一千九百二十 连 1080」。

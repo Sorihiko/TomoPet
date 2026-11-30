@@ -12,7 +12,7 @@
  *   6个     → 六个              （数字紧跟「个」写成汉字；2个 → 两个）
  *   998 combo → 九百九十八 combo（连击数同理，「998 连」也是；免得被念成「九九八」）
  *   211pp / 29 miss / 99acc / 240 BPM → 二百一十一pp / 二十九 miss / ……（单位不动）；412x → 四百一十二连
- *   1135/1146连 → 一千一百三十五连，满连一千一百四十六
+ *   1135/1146连 → 一千一百三十五连，这图最多一千一百四十六连
  *
  * 「个」那条（2026-11-20，用户：「6个miss就溜」她读成了「6，miss就溜」）：
  * 送去合成的原文就是「6个miss就溜」，是合成那一侧把「数字 + 个 + 英文」里的「个」吞了、还停了一下。
@@ -59,13 +59,14 @@ export function speakableText(text) {
       return [whole, ...rest.map((part) => part.replace(/\d/g, (d) => DIGIT_WORDS[Number(d)]))].join('点');
     })
     // 「1135/1146连」（2026-11-30）：原来只换后半截，成了「1135/一千一百四十六连」，斜杠再被吞就两个数糊成一串。
-    // 两半一起换。后面跟连击单位的念「A连，满连B」；光秃秃的大数念「A，一共B」。
+    // 两半一起换。后面跟连击单位的念「A连，这图最多B连」；光秃秃的大数念「A，一共B」。
+    // 不说「满连B」（2026-11-30）：「满连」就是全连，可漏几个滑条尾也还是全连，「1140/1146x 全连！」会念得自相矛盾。
     // 光秃秃的只认两边都至少三位、后面不跟英文的：11/30 这种日期、250/300pp 都不碰。
     .replace(/(?<![\d.．A-Za-z])(?<!\d[,，])(?<!\d\s*[\/／]\s*)(\d{1,8})\s*[\/／]\s*(\d{1,8})(\s*)(连击|连|combo|x(?![A-Za-z\d]))/gi, (match, a, b, space, unit) => {
       // x 得紧贴着数字（2026-11-30）：「1/2 x 速度」不是连击。
       if (/^x$/i.test(unit) && space) return match;
       const [wa, wb] = [chineseNumber(Number(a)), chineseNumber(Number(b))];
-      return wa && wb ? `${wa}${space}${/^x$/i.test(unit) ? '连' : unit}，满连${wb}` : match;
+      return wa && wb ? `${wa}${space}${/^x$/i.test(unit) ? '连' : unit}，这图最多${wb}连` : match;
     })
     .replace(/(?<![\d.．A-Za-z])(?<!\d[,，])(?<!\d\s*[\/／]\s*)(\d{3,8})\s*[\/／]\s*(\d{3,8})(?![\d.．]|\s*[\/／A-Za-z])/g, (match, a, b) => {
       const [wa, wb] = [chineseNumber(Number(a)), chineseNumber(Number(b))];
