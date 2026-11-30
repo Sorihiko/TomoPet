@@ -1,5 +1,5 @@
 来源：https://github.com/Mieksido/surfpet （桌宠 feiyu-pet 0.2.3 的源码仓库）
-用于：renderer/rig.ts（原样，和上游 src/renderer/rig.ts 一致，只多了文件头注释）；renderer/pet-entry.ts 的鼠标交互参照了上游 src/renderer/index.ts。
+用于：renderer/rig.ts（来自上游 src/renderer/rig.ts，2026-11-20 时和上游 a996e66 一致、只多了文件头注释；2026-11-30 起修了几处上游的 bug，见 rig.ts 文件头）；renderer/pet-entry.ts 的鼠标交互参照了上游 src/renderer/index.ts。
 上游 LICENSE 在 MIT 正文后面附了「第三方组件与合规边界」一段，它自己声明不是许可证的一部分，这里不收。
 
 MIT License
