@@ -75,6 +75,8 @@ const rankText = (code) => {
   if (!label) return '?';
   return isSilverRank(code) ? `${label}（银色的 ${label}：开了 HD / FL 才显示成银色，和 ${label} 同一档）` : label;
 };
+/** 评级排第几（SS 是 0，认不出的排最后），挑一场里打得最好的一把用。 */
+const rankOrder = (code) => { const i = ['SS', 'S', 'A', 'B', 'C', 'D'].indexOf(rankLabel(code)); return i < 0 ? 6 : i; };
 /**
  * 「哪张图、多难」。tosu 给的星数是**算上当前 mod 之后**的（开 DT 的 7.12 星，不开可能只有 5 星多）。
  * 用户说过：「我开完 dt 才 7.12 星，她以为我拿 7.12 星开 dt」——所以有 mod 时要写成「开了 DT，算上 mod 是 7.12 星」。
@@ -488,14 +490,26 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
     const passed = plays.filter((play) => play.result === 'finish');
     if (!passed.length && plays.length < 3) return false; // 随手点开又退出的不值得记
     const p = personaInfo().pronoun;
-    const best = [...passed].sort((a, b) => b.stars - a.stars || b.acc - a.acc)[0];
-    const parts = [`【看${p}打 osu】这一场看${p}打了 ${plays.length} 把，打完 ${passed.length} 把。`];
+    const fails = plays.filter((play) => play.result === 'fail');
+    const parts = [`【看${p}打 osu】这一场看${p}打了 ${plays.length} 把，打完 ${passed.length} 把${fails.length ? `，失败 ${fails.length} 把` : ''}。`];
     // 只说「星数最高」，不说「最难」：星数算上了 mod，而 EZ 会把星数算低、实际却更难（2026-11-20 用户纠正），按星数排出来的不一定最难。
     const ezMark = (play) => (hasMod(play.mods, 'EZ') ? '；EZ 是增加难度的 mod，别拿星数说它简单' : '');
-    if (best) parts.push(`星数最高的一把是《${best.title}》${best.version ? ` [${best.version}]` : ''}（${starsText(best.stars, best.mods) || '读不到难度'}${ezMark(best)}）：${rankLabel(best.rank) || '?'}，准确率 ${best.acc}%，${playFc(best)}。`);
+    const nameOf = (play) => `《${play.title}》${play.version ? ` [${play.version}]` : ''}`;
+    const headOf = (play) => `${nameOf(play)}（${starsText(play.stars, play.mods) || '读不到难度'}${ezMark(play)}）`;
+    // 2026-11-30：原来只记星数最高的一把，常常是一把挑战的 B，同一场里 98% 的那把反而没记。
+    // 先记打得最好的（pp 高的优先，再看评级、准确率），星数最高的那把不是同一把才另记一句。
+    const best = [...passed].sort((a, b) => (b.pp || 0) - (a.pp || 0) || rankOrder(a.rank) - rankOrder(b.rank) || b.acc - a.acc)[0];
+    const top = [...passed].sort((a, b) => b.stars - a.stars || b.acc - a.acc)[0];
+    if (best) parts.push(`${best === top ? '打得最好、也是星数最高的一把是' : `打得最好的一把${best.pp > 0 ? '（pp 最高）' : ''}是`}${headOf(best)}：${rankLabel(best.rank) || '?'}，准确率 ${best.acc}%，${playFc(best)}${best.pp > 0 ? `，${best.pp}pp` : ''}。`);
+    if (top && top !== best) parts.push(`星数最高的一把是${headOf(top)}：${rankLabel(top.rank) || '?'}，${playFc(top)}。`);
+    const fcs = passed.filter((play) => play.fullCombo && play !== best && play !== top);
+    if (fcs.length) parts.push(`还全连了${fcs.slice(0, 2).map(nameOf).join('、')}${fcs.length > 2 ? ` 等 ${fcs.length} 把` : ''}。`);
     // 开着 EZ 打完的另记一笔，免得因为星数低被上面那句盖掉。
-    const ez = passed.find((play) => play !== best && hasMod(play.mods, 'EZ'));
-    if (ez) parts.push(`还开着 EZ 打完了《${ez.title}》${ez.version ? ` [${ez.version}]` : ''}（${starsText(ez.stars, ez.mods) || '读不到难度'}${ezMark(ez)}）。`);
+    const ez = passed.find((play) => play !== best && play !== top && hasMod(play.mods, 'EZ'));
+    if (ez) parts.push(`还开着 EZ 打完了${headOf(ez)}。`);
+    // 差一点就打完的失败（九成以上）记一笔
+    const close = [...fails].sort((a, b) => (b.progress || 0) - (a.progress || 0))[0];
+    if (close && close.progress >= 0.9) parts.push(`${nameOf(close)}打到 ${percent(close.progress)} 失败了，差一点打完。`);
     const stuck = [...plays].sort((a, b) => b.retries - a.retries)[0];
     if (stuck && stuck.retries >= 5) parts.push(`《${stuck.title}》重开了 ${stuck.retries} 次。`);
     try { return journal.append({ at: now, text: parts.join('') }) !== false; } catch { return false; }

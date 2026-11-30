@@ -954,6 +954,23 @@ async function summaryOf(plays) {
   const tails = await summaryOf([{ rank: 'S', miss: 0, fullCombo: true, peakCombo: 790 }]);
   assert.ok(tails.includes('全连（漏了几个滑条尾，也算全连）'), tails);
 }
+{
+  // 小结不能只记星数最高的那把（2026-11-30，真 11-22 那场只记了 Re:make 的 B、24 个 miss，98% 的 Heartbit 没记）：
+  // 先记打得最好的（pp 最高），星数最高的另记一句；别的全连、差一点打完的失败也提一句。
+  const map = (title, stars) => ({ title, version: 'V', stars, maxCombo: 1000 });
+  const text = await summaryOf([
+    { map: map('REMAKE', 8.04), mods: 'DT', rank: 'B', acc: 90.68, miss: 24, pp: 114 },
+    { map: map('HEARTBIT', 5.8), mods: 'HD', rank: 'SH', acc: 98.28, miss: 0, pp: 211, fullCombo: true, peakCombo: 1000 },
+    { map: map('GARAKUTA', 6.77), mods: '', rank: 'A', acc: 95.45, miss: 2, pp: 190 },
+    { map: map('EASY_FC', 4.1), mods: '', rank: 'S', acc: 97, miss: 0, pp: 90, fullCombo: true, peakCombo: 1000 },
+    { kind: 'fail', map: map('NEAR', 6.62), mods: '', miss: 17, progress: 0.98 },
+  ]);
+  assert.ok(text.includes('打完 4 把，失败 1 把。'), text);
+  assert.ok(text.includes('打得最好的一把（pp 最高）是《HEARTBIT》 [V]（开了 HD，5.8 星）：S，准确率 98.28%，全连，211pp。'), text);
+  assert.ok(text.includes('星数最高的一把是《REMAKE》 [V]（开了 DT，算上 mod 是 8.04 星）：B，miss 24 个。'), text);
+  assert.ok(text.includes('还全连了《EASY_FC》 [V]。') && text.includes('《NEAR》 [V]打到 98% 失败了，差一点打完。'), text);
+  assert.ok(!text.includes('GARAKUTA') && text.length < 300, text);
+}
 
 // ── 4. 字幕 / 气泡 / 只念，和语音 ─────────────────────────────────────────────
 {
