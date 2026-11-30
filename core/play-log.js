@@ -77,6 +77,16 @@ export function stateOf(event = {}) {
   return [mapName(event), statsOf(event)].filter(Boolean).join('｜');
 }
 
+/**
+ * 组队赛的两队总分差（他这队减对面）：「总分领先 78000」。2026-11-30 复核：组队赛的名次只和对面比，
+ * 写「多人房第 2 / 3」对不上房里 4 个人，改写总分差。
+ */
+function teamMargin(team) {
+  const m = Number(team?.margin);
+  if (!Number.isFinite(m)) return '总分差读不到';
+  return m > 0 ? `总分领先 ${m}` : m < 0 ? `总分落后 ${-m}` : '两队总分打平';
+}
+
 /** 这件事本身：断了多少、过了哪个关口、名次从几到几…… */
 export function detailOf(event = {}) {
   switch (event.kind) {
@@ -96,9 +106,12 @@ export function detailOf(event = {}) {
     case 'break': return '进了休息段';
     case 'break-end': return '休息段结束';
     case 'rank-up':
-    case 'rank-down': return `多人房第 ${event.from ?? '?'} → 第 ${event.to ?? '?'}${event.players ? `（${event.players} 人）` : ''}`;
+    case 'rank-down': {
+      if (event.team) return `组队赛，${event.kind === 'rank-up' ? '超过了对面的人' : '被对面超过'}，${teamMargin(event.team)}`;
+      return `多人房第 ${event.from ?? '?'} → 第 ${event.to ?? '?'}${event.players ? `（${event.players} 人）` : ''}`;
+    }
     case 'finish': {
-      const place = event.place?.rank ? `多人房第 ${event.place.rank} / ${event.place.players}` : '';
+      const place = event.place?.team ? `组队赛，${teamMargin(event.place.team)}` : event.place?.rank ? `多人房第 ${event.place.rank} / ${event.place.players}` : '';
       // 评级写 SS / 银SS / 银S，不写 X / XH / SH（2026-11-30 用户）；认不出的照原样
       return [`打完${event.rank ? `，评级 ${rankLabel(event.rank) || event.rank}` : ''}`, event.fullCombo && 'FC', place].filter(Boolean).join('，');
     }

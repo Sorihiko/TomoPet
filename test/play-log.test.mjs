@@ -35,6 +35,11 @@ assert.equal(detailOf({ kind: 'combo', mark: 500 }), '过了 500 combo');
 assert.equal(detailOf({ kind: 'acc-drop', seconds: 8, new100: 5, new50: 1, accFrom: 98.2, acc: 96.4 }), '8 秒里多了 5 个 100、1 个 50，准度 98.20% → 96.40%');
 assert.equal(detailOf({ kind: 'rank-down', from: 1, to: 2, players: 4, names: ['SOMEONE'] }), '多人房第 1 → 第 2（4 人）');
 assert.equal(detailOf({ kind: 'finish', rank: 'S', fullCombo: true, place: { rank: 1, players: 4 } }), '打完，评级 S，FC，多人房第 1 / 4');
+// 组队赛写两队总分差，不写「多人房第 2 / 3」（名次只和对面比，人数也不是房里的人数；2026-11-30 复核）
+assert.equal(detailOf({ kind: 'finish', rank: 'A', place: { rank: 2, players: 3, byScore: true, team: { margin: 78000, mates: ['M'] } } }), '打完，评级 A，组队赛，总分领先 78000');
+assert.equal(detailOf({ kind: 'finish', place: { rank: 1, players: 3, team: { margin: -500, mates: [] } } }), '打完，组队赛，总分落后 500');
+assert.equal(detailOf({ kind: 'rank-up', from: 2, to: 1, players: 3, team: { margin: -4000, mates: [] } }), '组队赛，超过了对面的人，总分落后 4000');
+assert.equal(detailOf({ kind: 'rank-down', from: 1, to: 2, players: 3, team: { margin: 0, mates: [] } }), '组队赛，被对面超过，两队总分打平');
 // 评级写 SS / 银SS / 银S，不写 tosu 的代号（2026-11-30 用户）
 assert.deepEqual(['X', 'XH', 'SH', 'A'].map((rank) => detailOf({ kind: 'finish', rank })), ['打完，评级 SS', '打完，评级 银SS', '打完，评级 银S', '打完，评级 A']);
 assert.equal(detailOf({ kind: 'fail', progress: 0.42 }), '失败，打到 42%');
