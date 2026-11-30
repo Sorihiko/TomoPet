@@ -115,6 +115,8 @@ await check('也装了铺满画面的字幕 counter；角色页的设置是「�
   const sub = fs.readFileSync(path.join(subDir, 'index.html'), 'utf8');
   assert.match(sub, /\.\.\/fatfish-osu\/state\.json/, '读角色那份台词');
   assert.ok(sub.includes('textContent') && !sub.includes('innerHTML'));
+  // 复核：TomoPet 更新后换了字幕页，rev 加一——字幕页也要自己重载（原来只有角色页会）
+  assert.ok(sub.includes('s.rev !== lastRev') && sub.includes('location.reload()'), '字幕页跟着 rev 重载');
   const s = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'));
   const line = s.find((x) => x.uniqueID === 'lineStyle');
   assert.deepEqual([line.type, line.value, line.options], ['options', '气泡', ['气泡', '人物下方字幕', '都不显示']]);
