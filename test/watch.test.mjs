@@ -35,6 +35,14 @@ const event = (kind, extra = {}) => ({
   const finish = watch.describeEvent(event('finish', { rank: 'A', pp: 151, progress: 1 }));
   for (const wanted of ['他打完了《SONG_TITLE》 [Insane]', '开了 HD，算上 mod 是 4.83 星', '评级 A', '97.42%', '486 / 800', 'miss 2 个', '151pp']) assert.ok(finish.includes(wanted), `缺「${wanted}」：${finish}`);
   assert.ok(watch.describeEvent(event('finish', { fullCombo: true })).includes('全连'));
+  // 评级是 tosu 的代号（X / XH / SH）：翻成 SS / S，银色的说明同一档（2026-11-30，真机 plays.json 里有一把 SH）
+  {
+    const rankOf = (rank) => watch.describeEvent(event('finish', { rank, progress: 1 }));
+    assert.ok(rankOf('X').includes('评级 SS，'), rankOf('X'));
+    assert.ok(rankOf('XH').includes('评级 SS（银色的 SS：开了 HD / FL 才显示成银色，和 SS 同一档）'), rankOf('XH'));
+    assert.ok(rankOf('SH').includes('评级 S（银色的 S') && !/评级 SH|评级 X/.test(rankOf('SH')), rankOf('SH'));
+    assert.ok(rankOf('A').includes('评级 A，') && rankOf('').includes('评级 ?'), rankOf('A'));
+  }
   assert.ok(watch.describeEvent(event('combo-break', { lostCombo: 312 })).includes('312 连断了（打到 50%）'));
   // 模型省掉了连击数的单位（2026-11-20 真机气泡：「啊 998 断了」）：补上 combo；带了单位的、别的数不动。
   {
@@ -396,6 +404,7 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   assert.ok(prompt.system.includes('ROLE') && prompt.system.includes('PERSONA_TEXT') && prompt.system.includes('MEMORY_TEXT') && prompt.system.includes('OWNER_NAME'), '人设、最近几场的小结、称呼都带上');
   assert.ok(prompt.system.includes('不超过 40 个字') && prompt.system.includes('不要念数据流水账'));
   assert.ok(prompt.system.includes('SS 只有 100% 准确率才有') && prompt.system.includes('别说「稳住就能 SS」') && prompt.system.includes('有 miss 就拿不到 S 和 SS'), '2026-11-30：SS 要 100% 准确率（她说过「99acc 稳住就能SS了」）');
+  assert.ok(prompt.system.includes('银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档'), '银色评级不是另一档');
   assert.ok(prompt.system.includes('照上面给的阿拉伯数字写') && prompt.system.includes('不要改写成汉字'), '真机：5.91 星被模型写成「五倍九」');
   assert.ok(prompt.system.includes('AR 10 以下是越低越难') && prompt.system.includes('AR 10 以上才是越高越难') && prompt.system.includes('EZ 这个 mod 名字叫「简单」，实际是增加难度的') && prompt.system.includes('别说成「降难度」') && prompt.system.includes('别拿星数说它简单'), '2026-11-20 用户纠正：EZ 是加难度的；AR 10 以下越低越难');
   assert.ok(prompt.user.includes('打完了《SONG_TITLE》') && prompt.user.includes('评级 A') && prompt.user.endsWith('对他说一句。'));

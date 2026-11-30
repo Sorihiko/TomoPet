@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import { codedError, dataPath, failureOf, isPlainObject } from './store.js';
 import { DEFAULTS } from './config.js';
-import { createOsuTracker, normalizeSnapshot, progressOf } from './events.js';
+import { createOsuTracker, isSilverRank, normalizeSnapshot, progressOf, rankLabel } from './events.js';
 import { momentOf, playingAfter } from './moments.js';
 import { mouthTrackFromText, mouthTrackFromWav } from './speakable.js';
 import { createHeadsUp } from './heads-up.js';
@@ -69,6 +69,12 @@ const rulersOf = (rulers) => (isPlainObject(rulers) ? { ...DEFAULTS.rulers, ...r
 
 const dayKey = (now) => new Date(now).toLocaleDateString('sv-SE');
 const percent = (value) => (value === null || value === undefined ? '' : `${Math.round(value * 100)}%`);
+/** 结算的评级：tosu 的代号（X / XH / SH）翻成 SS / S，银色的说明是同一档（2026-11-30）。 */
+const rankText = (code) => {
+  const label = rankLabel(code);
+  if (!label) return '?';
+  return isSilverRank(code) ? `${label}（银色的 ${label}：开了 HD / FL 才显示成银色，和 ${label} 同一档）` : label;
+};
 /**
  * 「哪张图、多难」。tosu 给的星数是**算上当前 mod 之后**的（开 DT 的 7.12 星，不开可能只有 5 星多）。
  * 用户说过：「我开完 dt 才 7.12 星，她以为我拿 7.12 星开 dt」——所以有 mod 时要写成「开了 DT，算上 mod 是 7.12 星」。
@@ -221,7 +227,7 @@ export function describeEvent(event, { pronoun = '他', rulers, mapInfo = null }
     case 'retry':
       return `${p}把${song}重开了，这是第 ${event.retries} 次重开。上一把${event.before?.progress != null ? `打到 ${percent(event.before.progress)}` : '没打多远'}，准确率 ${event.before?.acc ?? '?'}%，miss ${event.before?.miss ?? '?'} 个。`;
     case 'finish':
-      return `${p}打完了${song}。成绩：评级 ${event.rank || '?'}，准确率 ${event.acc}%，最大连击 ${event.peakCombo}${event.map.maxCombo ? ` / ${event.map.maxCombo}` : ''}，miss ${event.miss} 个${event.pp ? `，${event.pp}pp` : ''}。${event.fullCombo ? '是全连（FC）。' : ''}${event.retries ? `这张之前重开了 ${event.retries} 次。` : ''}${place}`;
+      return `${p}打完了${song}。成绩：评级 ${rankText(event.rank)}，准确率 ${event.acc}%，最大连击 ${event.peakCombo}${event.map.maxCombo ? ` / ${event.map.maxCombo}` : ''}，miss ${event.miss} 个${event.pp ? `，${event.pp}pp` : ''}。${event.fullCombo ? '是全连（FC）。' : ''}${event.retries ? `这张之前重开了 ${event.retries} 次。` : ''}${place}`;
     case 'fail':
       return `${p}打${song}的时候没血了，失败${where}。当时准确率 ${event.acc}%，miss ${event.miss} 个，最长 ${event.peakCombo} 连。${place}`;
     case 'quit':
@@ -414,7 +420,7 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
         : resting
         ? '- 可以报一两个数（比如现在多少 pp、出了多少个 100），再带一句你的看法；不要把所有数都念一遍。'
         : '- 不要念数据流水账（不要把准确率、连击数一个个报一遍），最多提一个数。',
-      '- 不懂的术语别硬用。知道这些就够了：miss 是没点到；连击断了很可惜；全连（FC）是一个都没漏，很厉害；评级从高到低是 SS、S、A、B、C、D：SS 只有 100% 准确率才有（一个 100、50、miss 都没有），出过一个 100 / 50 / miss 这一把就不可能 SS 了，别说「稳住就能 SS」「差一点 SS」；有 miss 就拿不到 S 和 SS，最高 A；99% 准确率已经很准，但离 SS 不是差一点；打的过程中给你的话里写了这一把还能不能 SS，照着说；星数越高越难，这里给你的星数都是算上 mod 之后的（开了 DT 之类会变难，星数已经包含了）；BPM 是节奏快慢，AR 是圈出现得多快，CS 是圈的大小，快慢已经替你判断好了，照着说，别自己换算；100 和 50 是点到了但不够准，会掉准确率；pp 是这一把的表现分，越高越好；mp 是多人房，几个人同时打同一张图比分数。',
+      '- 不懂的术语别硬用。知道这些就够了：miss 是没点到；连击断了很可惜；全连（FC）是一个都没漏，很厉害；评级从高到低是 SS、S、A、B、C、D（银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档，不是另一档评级）：SS 只有 100% 准确率才有（一个 100、50、miss 都没有），出过一个 100 / 50 / miss 这一把就不可能 SS 了，别说「稳住就能 SS」「差一点 SS」；有 miss 就拿不到 S 和 SS，最高 A；99% 准确率已经很准，但离 SS 不是差一点；打的过程中给你的话里写了这一把还能不能 SS，照着说；星数越高越难，这里给你的星数都是算上 mod 之后的（开了 DT 之类会变难，星数已经包含了）；BPM 是节奏快慢，AR 是圈出现得多快，CS 是圈的大小，快慢已经替你判断好了，照着说，别自己换算；100 和 50 是点到了但不够准，会掉准确率；pp 是这一把的表现分，越高越好；mp 是多人房，几个人同时打同一张图比分数。',
       // 2026-11-20 用户纠正：「EZ mod 是增加难度的不是降低难度的，ar10 以下 ar 越低谱面越难，ar10 以上才是越高越难」。
       `- 关于难度别想当然：AR 不是越低越简单——AR ${AR_PIVOT} 以下是越低越难（圈在屏幕上留得久、挤在一起，更难读），AR ${AR_PIVOT} 以上才是越高越难。EZ 这个 mod 名字叫「简单」，实际是增加难度的（它把 AR 压低，更难读）：开了 EZ 别说成「降难度」「变简单了」，EZ 会把星数算低，别拿星数说它简单。`,
       // 2026-11-19 真机：5.91 星被写成「五倍九硬开 DT」——模型自己把数字改写成汉字写歪了。念出来时会把数字转成读音，这里不用它管。
