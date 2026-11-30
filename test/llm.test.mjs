@@ -75,7 +75,7 @@ const response = (status, body) => ({ ok: status >= 200 && status < 300, status,
   const llm = createLlm({ config: () => cfg, anthropicClient: fake });
   const out = await llm.complete({ system: 'SYSTEM', user: 'USER', maxTokens: 200 });
   assert.deepEqual(out, { text: '断了，可惜', usage: { input: 400, output: 30 }, model: 'claude-opus-5-5' }, '只取 text 块，思考块不算');
-  assert.deepEqual([made[0].apiKey, 'baseURL' in made[0], typeof made[0].timeout], ['sk-ant-KEY', false, 'number']);
+  assert.deepEqual([made[0].apiKey, made[0].baseURL, typeof made[0].timeout], ['sk-ant-KEY', 'https://api.anthropic.com', 'number'], '没填地址就明说官方地址');
   const params = calls.beta[0];
   assert.deepEqual([params.model, params.system, params.messages], ['claude-opus-5-5', 'SYSTEM', [{ role: 'user', content: 'USER' }]]);
   assert.deepEqual(params.output_config, { effort: 'low' }, '只写一句话：少想、快回');
@@ -105,6 +105,34 @@ const response = (status, body) => ({ ok: status >= 200 && status < 300, status,
   await expectCode(llm.complete({ system: 's', user: 'u' }), 'llm.timeout');
   reply = async () => { throw new Anthropic.APIConnectionError({ message: 'ECONNREFUSED' }); };
   await expectCode(llm.complete({ system: 's', user: 'u' }), 'llm.network');
+}
+
+// ── 环境变量里的 ANTHROPIC_BASE_URL / ANTHROPIC_CUSTOM_HEADERS 不管用（2026-11-30）──
+// 用真的 SDK、假的 fetch：Claude Code 转发常把 ANTHROPIC_BASE_URL 设成系统变量，官方 Key 不能被发过去。
+{
+  const saved = { url: process.env.ANTHROPIC_BASE_URL, headers: process.env.ANTHROPIC_CUSTOM_HEADERS };
+  process.env.ANTHROPIC_BASE_URL = 'https://relay.example.invalid';
+  process.env.ANTHROPIC_CUSTOM_HEADERS = 'X-Relay-Token: secret\nX-Other: 1';
+  try {
+    const seen = [];
+    const fetch = async (url, init) => {
+      seen.push({ url: String(url), headers: new Headers(init?.headers) });
+      return new Response(JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: '好' }], usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const cfg = { provider: 'anthropic', baseUrl: '', model: 'claude-opus-5-5', apiKey: 'sk-ant-KEY' };
+    const llm = createLlm({ config: () => cfg, anthropicClient: (options) => new Anthropic({ ...options, fetch }) });
+    assert.equal((await llm.complete({ system: 's', user: 'u' })).text, '好');
+    assert.ok(seen[0].url.startsWith('https://api.anthropic.com/'), `发到了 ${seen[0].url}`);
+    assert.deepEqual([seen[0].headers.get('x-relay-token'), seen[0].headers.get('x-other')], [null, null], '环境变量里的自定义头不带');
+    // 用户自己填了地址：照填的发。
+    cfg.baseUrl = 'https://proxy.example';
+    await llm.complete({ system: 's', user: 'u' });
+    assert.ok(seen[1].url.startsWith('https://proxy.example/'), seen[1].url);
+  } finally {
+    for (const [name, value] of [['ANTHROPIC_BASE_URL', saved.url], ['ANTHROPIC_CUSTOM_HEADERS', saved.headers]]) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
 }
 
 console.log('llm: ok');

@@ -26,6 +26,21 @@ const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
 const LLM_TIMEOUT_MS = 20_000;
 
+// 没填接口地址就明说官方地址（2026-11-30）：不然 SDK 会去读环境变量 ANTHROPIC_BASE_URL（Claude Code 转发常设成系统变量），
+// 官方 Key 就被悄悄发到那个转发服务去了，和设置里「只发给你填的那个接口地址」对不上。
+const ANTHROPIC_OFFICIAL_URL = 'https://api.anthropic.com';
+
+/** 环境变量 ANTHROPIC_CUSTOM_HEADERS 里的头（SDK 会自己加到每个请求上）→ 全设成 null，让 SDK 别带。 */
+function withoutEnvHeaders(env = process.env) {
+  const out = {};
+  for (const line of String(env.ANTHROPIC_CUSTOM_HEADERS ?? '').split('\n')) {
+    const colon = line.indexOf(':');
+    const name = colon >= 0 ? line.slice(0, colon).trim() : '';
+    if (name) out[name] = null;
+  }
+  return out;
+}
+
 function httpFailure(status, detail, provider) {
   if (status === 401 || status === 403) return codedError('llm.auth', `模型服务拒绝了 API Key（HTTP ${status}）`, '在设置「模型」里检查 Key 有没有填错、有没有过期、这个 Key 能不能用这个模型。');
   if (status === 404) return codedError('llm.http', `模型服务返回 404：${detail}`, provider === 'openai' ? '检查「接口地址」（一般以 /v1 结尾）和「模型名」。' : '检查「模型名」。');
@@ -77,7 +92,7 @@ export function createLlm({ config, fetchImpl = globalThis.fetch, anthropicClien
   }
 
   async function completeAnthropic(cfg, { system, user, maxTokens }) {
-    const client = anthropicClient({ apiKey: cfg.apiKey, ...(cfg.baseUrl ? { baseURL: cfg.baseUrl } : {}), timeout: timeoutMs, maxRetries: 1 });
+    const client = anthropicClient({ apiKey: cfg.apiKey, baseURL: cfg.baseUrl || ANTHROPIC_OFFICIAL_URL, defaultHeaders: withoutEnvHeaders(), timeout: timeoutMs, maxRetries: 1 });
     // 兜底参数只发给官方地址：代理 / 转发服务不一定认这个 beta。
     const fallback = FALLBACK_MODELS.has(cfg.model) && !cfg.baseUrl;
     const params = {
