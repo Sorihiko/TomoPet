@@ -1,0 +1,97 @@
+/**
+ * 分图层皮肤的渲染器（renderer/rig.ts）：用 esbuild 打成 node 能跑的模块，pixi.js 换成假的（只记位置、父子、顶点），
+ * 浏览器对象（window / Image / Audio）也是假的。不真的画，只看节点摆在哪、挂没挂上、网格动没动。
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'osu-pet-rig-'));
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// 假的 pixi.js：rig.ts 用到的几个类，够它摆节点就行。
+const FAKE_PIXI = `
+class Point { constructor(x = 0, y = 0) { this.x = x; this.y = y; } set(x, y = x) { this.x = x; this.y = y; } }
+export class Container {
+  constructor() {
+    this.position = new Point(); this.pivot = new Point(); this.scale = new Point(1, 1);
+    this.children = []; this.parent = null; this.zIndex = 0; this.alpha = 1; this.rotation = 0;
+  }
+  get x() { return this.position.x; } set x(v) { this.position.x = v; }
+  get y() { return this.position.y; } set y(v) { this.position.y = v; }
+  addChild(child) {
+    if (child.parent) child.parent.children.splice(child.parent.children.indexOf(child), 1);
+    child.parent = this; this.children.push(child); return child;
+  }
+}
+export class Sprite extends Container { constructor(texture) { super(); this.texture = texture; this.anchor = new Point(); } }
+export class MeshSimple extends Container { constructor(o) { super(); this.texture = o.texture; this.vertices = o.vertices; this.uvs = o.uvs; this.indices = o.indices; } }
+export class Texture { constructor(o) { this.source = o.source; } }
+export class ImageSource { constructor(o) { this.resource = o.resource; } }
+export class Application { async init() { this.canvas = {}; this.stage = new Container(); this.ticker = { add() {} }; } }
+`;
+
+const esbuild = await import('esbuild');
+const outfile = path.join(sandbox, 'rig.mjs');
+await esbuild.build({
+  entryPoints: [path.join(ROOT, 'renderer', 'rig.ts')],
+  outfile,
+  bundle: true,
+  format: 'esm',
+  platform: 'neutral',
+  logLevel: 'silent',
+  plugins: [{
+    name: 'fake-pixi',
+    setup(build) {
+      build.onResolve({ filter: /^pixi\.js$/ }, () => ({ path: 'pixi.js', namespace: 'fake-pixi' }));
+      build.onLoad({ filter: /.*/, namespace: 'fake-pixi' }, () => ({ contents: FAKE_PIXI, loader: 'js' }));
+    },
+  }],
+});
+const { PetRig } = await import(pathToFileURL(outfile).href);
+
+// 假的浏览器
+const audios = [];
+globalThis.window = { devicePixelRatio: 1, innerWidth: 460, innerHeight: 490, addEventListener() {} };
+globalThis.Image = class { decode() { return Promise.resolve(); } };
+globalThis.Audio = class {
+  constructor(src) { this.src = src; this.duration = 1.5; this.listeners = {}; audios.push(this); }
+  addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
+};
+
+const manifest = (layers, rigOptions = {}, interaction) => ({
+  schema: 1, id: 'test', name: 'test', rig: 'layered',
+  canvas: { w: 1024, h: 1024 }, display: { scale: 0.44 }, hitbox: { x: 0, y: 0, w: 1024, h: 1024 },
+  rigOptions, interaction, layers,
+});
+const layer = (id, role, group = 'head') => ({ id, file: `art/${id}.png`, group, role });
+async function makeRig(m) {
+  const rig = new PetRig(m, 'file:///skin/');
+  await rig.init({ appendChild() {} });
+  return rig;
+}
+const step = (rig, seconds) => { for (let t = 0; t < seconds; t += 0.016) rig.update(0.016); };
+
+// ── 尾巴：没写 tailPivot 时用画布中心，位置和 pivot 要一致（不然整条尾巴往上飘半个画布）─────────
+{
+  const rig = await makeRig(manifest([layer('body', 'body', 'body'), layer('tail', 'tail', 'body'), layer('face', 'face')]));
+  step(rig, 0.5);
+  assert.equal(rig.tailWrap.pivot.y, 512);
+  assert.ok(Math.abs(rig.tailWrap.y - rig.tailWrap.pivot.y) < 1e-9, `尾巴偏了 ${rig.tailWrap.y - rig.tailWrap.pivot.y}`);
+  // 被摸尾巴：往上翘一点，摸完回原位
+  rig.tailPet();
+  rig.update(0.016);
+  assert.ok(rig.tailWrap.y < rig.tailWrap.pivot.y);
+  step(rig, 3);
+  assert.ok(Math.abs(rig.tailWrap.y - rig.tailWrap.pivot.y) < 1e-9);
+
+  const given = await makeRig(manifest([layer('tail', 'tail', 'body')], { tailPivot: [300, 700] }));
+  step(given, 0.5);
+  assert.deepEqual([given.tailWrap.pivot.x, given.tailWrap.pivot.y], [300, 700]);
+  assert.ok(Math.abs(given.tailWrap.y - 700) < 1e-9);
+}
+
+fs.rmSync(sandbox, { recursive: true, force: true });
+console.log('rig: ok');

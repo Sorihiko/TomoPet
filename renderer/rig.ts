@@ -2,8 +2,10 @@
  * 分图层皮肤（rig: "layered"）的渲染器。
  * 来源：surfpet（桌宠 feiyu-pet）https://github.com/Mieksido/surfpet 的 src/renderer/rig.ts，MIT 许可，
  *   Copyright (c) 2026 Derpyu520 and qq-bridge / QSH contributors（许可全文见 licenses/surfpet-MIT.txt）。
- * 改动：只加了这段文件头注释。下面的代码和上游一致（2026-11-20 核对过：和上游当前版本 a996e66 逐字节相同，只有换行符不同）；
+ * 改动：加了这段文件头注释。2026-11-20 核对过：和上游当前版本 a996e66 逐字节相同，只有换行符不同；
  *   最早是从本机 feiyu-pet 0.2.3 安装包的 source map 还原出来的。
+ *   2026-11-30 起修了几处上游的 bug（各处有注释，测试在 test/rig.test.mjs）：
+ *   - 没写 tailPivot 时尾巴往上飘半个画布
  */
 import { Application, Container, Sprite, Texture, ImageSource, MeshSimple } from 'pixi.js';
 
@@ -340,6 +342,8 @@ export class PetRig {
   patTimer = 0;
   wagEnergy = 0;
   tailShy = 0;
+  /** 尾巴容器静止时的 y（= init 里实际用的 pivot，包括没写 tailPivot 时的画布中心） */
+  tailBaseY = 0;
   jelly = 0;
   jellyVel = 0;
   headHover = false;
@@ -594,6 +598,7 @@ export class PetRig {
           const tp = this.opts.tailPivot ?? [this.manifest.canvas.w / 2, this.manifest.canvas.h / 2];
           this.tailWrap.position.set(tp[0], tp[1]);
           this.tailWrap.pivot.set(tp[0], tp[1]);
+          this.tailBaseY = tp[1];
           this.tailWrap.zIndex = idx;
           this.body.addChild(this.tailWrap);
         }
@@ -1125,7 +1130,8 @@ export class PetRig {
       const wag = Math.sin(this.t * 9.5) * amp * this.wagEnergy * 1.9;
       // 被摸尾巴时尾巴往上翘一点
       this.tailWrap.rotation = idle + wag - this.tailShy * amp * 0.8;
-      this.tailWrap.y = (this.opts.tailPivot?.[1] ?? 0) - this.tailShy * 6;
+      // 用 init 里定下的 pivot：上游这里是 tailPivot ?? 0，没写 tailPivot 时尾巴整条往上飘半个画布（2026-11-30）
+      this.tailWrap.y = this.tailBaseY - this.tailShy * 6;
     }
 
     // ---- mouth：张嘴/闭嘴 ----
