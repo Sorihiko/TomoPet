@@ -210,6 +210,33 @@ await check('「重新装进 tosu」（force）：皮肤也重拷', async () => 
   assert.equal(fs.existsSync(path.join(dir, 'skin', 'art', 'a.png')), true);
 });
 
+await check('复核：换皮肤时 skin/ 里的文件正被 tosu 读着（改名被拒 EPERM）：等一会儿重试，换成功', async () => {
+  const skinDir = path.join(dir, 'skin');
+  const realRename = fs.renameSync;
+  let fails = 3;
+  fs.renameSync = (a, b) => { if (a === skinDir && fails > 0) { fails -= 1; throw Object.assign(new Error('busy'), { code: 'EPERM' }); } return realRename(a, b); };
+  try {
+    fs.rmSync(path.join(skinDir, 'art', 'a.png'));
+    const r = await c1.sync({ force: true });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(fails, 0);
+    assert.equal(fs.existsSync(path.join(skinDir, 'art', 'a.png')), true);
+    assert.equal(c1.status().lastError, null);
+  } finally {
+    fs.renameSync = realRename;
+  }
+});
+
+await check('复核：上次留下没删掉的 skin.old-<pid>：先清掉再换，不会从此每次都失败', async () => {
+  const stale = path.join(dir, `skin.old-${process.pid}`);
+  fs.mkdirSync(path.join(stale, 'art'), { recursive: true });
+  fs.writeFileSync(path.join(stale, 'art', 'left.png'), 'x');
+  const r = await c1.sync({ force: true });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(fs.existsSync(stale), false);
+  assert.equal(fs.existsSync(path.join(dir, 'skin', 'manifest.json')), true);
+});
+
 await check('关掉开关：不装、不写 state.json', async () => {
   cfg.enabled = false;
   const seq = state().seq;

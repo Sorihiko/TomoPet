@@ -145,20 +145,43 @@ function copyIfChanged(src, dst) {
   return true;
 }
 
-function replaceDir(src, dst) {
+/**
+ * 文件夹改名被拒（Windows 上里面有文件正被 tosu 读着：OBS 页面重载后读皮肤图、视频皮肤每几秒重读一段）就等一会儿重试。
+ * 不用 sleepSync：皮肤文件可能被占得久一点，别把主进程卡住。
+ */
+async function renameRetry(from, to, { attempts = 20, waitMs = 50 } = {}) {
+  for (let i = 0; ; i += 1) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (error) {
+      if (!BUSY_CODES.has(error?.code) || i >= attempts - 1) throw error;
+      await new Promise((ok) => setTimeout(ok, waitMs));
+    }
+  }
+}
+
+/**
+ * 整个换掉皮肤文件夹：先拷到 tmp，再 dst → old、tmp → dst。
+ * 2026-11-30 复核：改名原来不重试，撞上 tosu 正读着皮肤里的文件（EPERM）整次同步就失败；
+ * 上次没删掉的 old 也不清（改名到已有的文件夹上会被拒），之后每次换皮肤都失败。现在先清、改名重试、删 old 失败不算失败。
+ */
+async function replaceDir(src, dst) {
   const tmp = `${dst}.tmp-${process.pid}`;
   const old = `${dst}.old-${process.pid}`;
   fs.rmSync(tmp, { recursive: true, force: true });
+  fs.rmSync(old, { recursive: true, force: true, maxRetries: 3 });
   copyDirSync(src, tmp);
   const had = fs.existsSync(dst);
-  if (had) fs.renameSync(dst, old);
+  if (had) await renameRetry(dst, old);
   try {
-    fs.renameSync(tmp, dst);
+    await renameRetry(tmp, dst);
   } catch (error) {
-    if (had) fs.renameSync(old, dst);
+    if (had) await renameRetry(old, dst);
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
     throw error;
   }
-  if (had) fs.rmSync(old, { recursive: true, force: true });
+  if (had) { try { fs.rmSync(old, { recursive: true, force: true, maxRetries: 3 }); } catch {} }
 }
 
 /**
@@ -284,7 +307,7 @@ export function createTosuCounter({ config = () => ({}), resolveSkin, findTosu =
         const skinHash = skinFingerprint(skin.dir);
         let skinChanged = false;
         if (force || !marker || marker.skinId !== skin.id || marker.skinHash !== skinHash || !fs.existsSync(path.join(dir, 'skin', 'manifest.json'))) {
-          replaceDir(skin.dir, path.join(dir, 'skin'));
+          await replaceDir(skin.dir, path.join(dir, 'skin'));
           skinChanged = true;
         }
         // 页面文件的指纹：和上次记下的不一样就让网页重载（某次同步拷完文件后才失败，下次也能补上重载）
