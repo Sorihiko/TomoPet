@@ -460,6 +460,7 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
       at: event.at, result: event.kind, title: event.map.title, artist: event.map.artist, version: event.map.version, stars: event.map.stars,
       mods: event.mods || '', rank: event.kind === 'finish' ? event.rank || '' : '', acc: event.acc, peakCombo: event.peakCombo, maxCombo: event.map.maxCombo,
       miss: event.miss, pp: event.kind === 'finish' ? event.pp || 0 : 0, progress: event.progress, fullCombo: event.fullCombo === true, retries: event.retries,
+      ...(Number.isFinite(event.sliderBreaks) ? { sliderBreaks: event.sliderBreaks } : {}),
     };
     store.items = [...store.items, item].slice(-PLAYS_KEEP);
     if (!session.startedAt) session.startedAt = event.at;
@@ -467,6 +468,16 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
     session.plays.push(item);
     persist();
   }
+
+  /**
+   * 小结里一把算不算全连（2026-11-30 用户定的：连击从头到尾没断就是全连，漏几个滑条尾也算）。
+   * 原来写「miss 0 个」，没 miss 但滑条断了的那把会被当成全连记下来。
+   */
+  const playFc = (play) => {
+    if (play.fullCombo) return play.maxCombo > 0 && play.peakCombo < play.maxCombo ? '全连（漏了几个滑条尾，也算全连）' : '全连';
+    if (play.miss > 0) return `miss ${play.miss} 个`;
+    return play.sliderBreaks > 0 ? `没有 miss，但滑条断了 ${play.sliderBreaks} 次，不是全连` : '没有 miss，但连击断过，不是全连';
+  };
 
   /** 一场打完（很久没有新的一把，或者功能被关掉）：只记一条小结。 */
   function closeSession(now, wcfg) {
@@ -481,7 +492,7 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
     const parts = [`【看${p}打 osu】这一场看${p}打了 ${plays.length} 把，打完 ${passed.length} 把。`];
     // 只说「星数最高」，不说「最难」：星数算上了 mod，而 EZ 会把星数算低、实际却更难（2026-11-20 用户纠正），按星数排出来的不一定最难。
     const ezMark = (play) => (hasMod(play.mods, 'EZ') ? '；EZ 是增加难度的 mod，别拿星数说它简单' : '');
-    if (best) parts.push(`星数最高的一把是《${best.title}》${best.version ? ` [${best.version}]` : ''}（${starsText(best.stars, best.mods) || '读不到难度'}${ezMark(best)}）：${best.rank || '?'}，准确率 ${best.acc}%，${best.fullCombo ? '全连' : `miss ${best.miss} 个`}。`);
+    if (best) parts.push(`星数最高的一把是《${best.title}》${best.version ? ` [${best.version}]` : ''}（${starsText(best.stars, best.mods) || '读不到难度'}${ezMark(best)}）：${rankLabel(best.rank) || '?'}，准确率 ${best.acc}%，${playFc(best)}。`);
     // 开着 EZ 打完的另记一笔，免得因为星数低被上面那句盖掉。
     const ez = passed.find((play) => play !== best && hasMod(play.mods, 'EZ'));
     if (ez) parts.push(`还开着 EZ 打完了《${ez.title}》${ez.version ? ` [${ez.version}]` : ''}（${starsText(ez.stars, ez.mods) || '读不到难度'}${ezMark(ez)}）。`);

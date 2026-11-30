@@ -931,6 +931,30 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   assert.ok(!plain.calls.remember[0].text.includes('EZ'), plain.calls.remember[0].text);
 }
 
+// 一场的小结：几把成绩回放进去，返回存下的那条（没存就是 ''）
+async function summaryOf(plays) {
+  fs.rmSync(PLAYS, { force: true });
+  const h = harness();
+  for (const extra of plays) {
+    await h.service.handleEvent(event('finish', { at: h.state.clock, progress: 1, ...extra }));
+    h.state.clock += 60_000;
+  }
+  h.service.start();
+  h.service.stop();
+  return h.calls.remember[0]?.text ?? '';
+}
+{
+  // 小结里的评级翻成 SS / S，不留 SH / XH；没 miss 但连击断了不能只写「miss 0 个」（2026-11-30，真 plays.json 里 Heartbit 那把）
+  const silver = await summaryOf([{ rank: 'SH', miss: 0, fullCombo: false, sliderBreaks: 2, peakCombo: 700 }]);
+  assert.ok(silver.includes('：S，') && !/SH|XH/.test(silver), silver);
+  assert.ok(silver.includes('没有 miss，但滑条断了 2 次，不是全连') && !silver.includes('miss 0 个'), silver);
+  const ss = await summaryOf([{ rank: 'XH', miss: 0, fullCombo: true, peakCombo: 800 }]);
+  assert.ok(ss.includes('：SS，') && ss.includes('，全连。'), ss);
+  // 漏了滑条尾、连击没断：也是全连（用户：不是只有满连击才算）
+  const tails = await summaryOf([{ rank: 'S', miss: 0, fullCombo: true, peakCombo: 790 }]);
+  assert.ok(tails.includes('全连（漏了几个滑条尾，也算全连）'), tails);
+}
+
 // ── 4. 字幕 / 气泡 / 只念，和语音 ─────────────────────────────────────────────
 {
   // 字幕：按字数算停留时间；没开「念出来」不合成；桌面角色显示着就跟着张嘴（不冒气泡）。
