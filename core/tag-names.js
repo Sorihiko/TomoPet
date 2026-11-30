@@ -59,7 +59,7 @@ export const TAG_NAMES_ZH = Object.freeze({
   'style/grid snap': '网格排布',
   'style/hexgrid': '六边形网格',
   'style/geometric': '几何图形',
-  'style/clean': '排得干净',
+  'style/clean': '排布整洁（不代表图简单）', // 2026-11-30：原来「排得干净」，会被说成干净好打
   'style/freeform': '自由排布',
   'style/messy': '故意排得乱',
   'style/avant-garde': '前卫实验',

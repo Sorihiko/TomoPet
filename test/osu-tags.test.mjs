@@ -367,6 +367,8 @@ function mapText({ stream = true, jumps = true } = {}) {
   for (const [name, zh] of Object.entries(TAG_NAMES_ZH)) {
     if (/简单|好打|容易|轻松/.test(zh)) assert.ok(/不代表/.test(zh), `${name}「${zh}」会被当成说图简单`);
   }
+  // style/clean 原来叫「排得干净」，也容易被说成「干净好打」
+  assert.ok(TAG_NAMES_ZH['style/clean'].includes('不代表图简单'), TAG_NAMES_ZH['style/clean']);
 }
 
 fs.rmSync(sandbox, { recursive: true, force: true });
