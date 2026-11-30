@@ -357,4 +357,28 @@ function fakeElectron({ loadFails = false, cursor = { x: 500, y: 500 } } = {}) {
   pet.destroy();
 }
 
+// ── 桌面角色：页面进程崩了，重开以后错误要消掉（2026-11-30 复核）──────────────
+{
+  const e = fakeElectron();
+  const cfg = { enabled: true, skin: 'a', scale: 0.4, hud: false, x: null, y: null };
+  const skin = { ok: true, id: 'a', manifest: { canvas: { w: 512, h: 512 } } };
+  const pet = createPetWindow({ electron: e, config: () => ({ ...cfg }), savePosition: (patch) => Object.assign(cfg, patch), resolveSkin: () => skin, pageUrl: 'x', preload: 'p' });
+  pet.sync();
+  e.windows[0].finishLoad();
+  e.windows[0].webContents.listeners['render-process-gone']({}, { reason: 'crashed' });
+  assert.deepEqual([pet.status().visible, pet.status().lastError.code], [false, 'pet.crashed']);
+  assert.ok(pet.status().lastError.hint.includes('取消勾选再勾上'), '托盘里那一项是勾选框，还勾着：点一下会把她藏起来');
+  // 设置一保存就 sync → 重开窗口；页面还没好时错误先留着
+  pet.sync();
+  assert.equal(pet.status().lastError?.code, 'pet.crashed');
+  e.windows[1].finishLoad();
+  assert.deepEqual([pet.status().visible, pet.status().lastError], [true, null], '她回来了：不再挂着「页面进程没了」');
+  // 托盘里取消勾选（关掉）：崩溃的错误也作废
+  e.windows[1].webContents.listeners['render-process-gone']({}, { reason: 'oom' });
+  cfg.enabled = false;
+  pet.sync();
+  assert.equal(pet.status().lastError, null);
+  pet.destroy();
+}
+
 console.log('windows: ok');

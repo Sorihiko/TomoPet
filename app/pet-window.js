@@ -135,13 +135,15 @@ export function createPetWindow({ electron, config, savePosition = () => {}, res
     created.setMenu?.(null);
     created.on('closed', () => { if (win === created) { win = null; ready = false; loaded = null; stopDrag(false); } });
     created.webContents.on('render-process-gone', (_event, details) => {
-      lastError = { code: 'pet.crashed', error: `桌面角色的页面进程没了（${details?.reason ?? '未知原因'}）`, hint: '在托盘菜单里点一下「显示角色」重新打开；一直这样就换一套皮肤试试。' };
+      lastError = { code: 'pet.crashed', error: `桌面角色的页面进程没了（${details?.reason ?? '未知原因'}）`, hint: '在托盘菜单里把「显示角色」取消勾选再勾上（点两下）重新打开；一直这样就换一套皮肤试试。' };
       log(`[pet] ${lastError.error}`);
       if (win === created) destroy();
     });
     created.webContents.once('did-finish-load', () => {
       if (win !== created) return;
       ready = true;
+      // 崩过以后重开的页面加载好了：那条「页面进程没了」作废（2026-11-30 复核：原来一直挂到重启程序）
+      if (lastError?.code === 'pet.crashed') lastError = null;
       created.showInactive();
       // 打图中换了皮肤（窗口重开）：新页面取皮肤时（skinForPage）会顺带拿到「在打图」，自己补上 play-on，不靠猜等多久。
     });
@@ -157,7 +159,7 @@ export function createPetWindow({ electron, config, savePosition = () => {}, res
     let cfg;
     try { cfg = config(); } catch { return; }
     // 关掉、或者一套能用的皮肤都没有时，上一次「先用了哪套」的提示也作废（复核：原来会和「没有能用的皮肤」同时挂着）。
-    if (!cfg?.enabled) { fallback = null; if (alive()) destroy(); return; }
+    if (!cfg?.enabled) { fallback = null; if (lastError?.code === 'pet.crashed') lastError = null; if (alive()) destroy(); return; }
     const skin = resolveSkin(cfg.skin);
     if (!skin?.ok) {
       fallback = null;
