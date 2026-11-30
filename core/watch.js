@@ -313,7 +313,7 @@ export function describeEvent(event, { pronoun = '他', rulers, mapInfo = null }
       return `${p}正在打${song}，刚才 ${event.seconds} 秒里连着出了 ${bad}，准确率从 ${event.accFrom}% 掉到 ${event.acc}%${where}。到现在一共 ${event.n100} 个 100、miss ${event.miss} 个。${fc}${ss}`;
     }
     case 'break':
-      return `${p}正在打${song}，现在到了休息段${where}，手是闲着的。到现在：${event.pp ? `pp 是 ${event.pp}（只算已经打过的部分，打完会更高），` : ''}准确率 ${event.acc}%，100 有 ${event.n100} 个${event.n50 ? `，50 有 ${event.n50} 个` : ''}，miss ${event.miss} 个，最长 ${event.peakCombo} 连。${fc}${ss}${detail ? `这张图：${detail}。` : ''}`;
+      return `${p}正在打${song}，现在到了休息段${where}，手是闲着的。到现在：${event.pp ? `pp 是 ${event.pp}（只算已经打过的部分，打完一般会更高），` : ''}准确率 ${event.acc}%，100 有 ${event.n100} 个${event.n50 ? `，50 有 ${event.n50} 个` : ''}，miss ${event.miss} 个，最长 ${event.peakCombo} 连。${fc}${ss}${detail ? `这张图：${detail}。` : ''}`;
     case 'rank-up':
       if (event.team) return `${p}在多人房的组队赛里打${song}，刚按分数${who ? `超过了对面的${who}` : '超过了对面的人'}${where}。${teamText(event.team)}。${fc}${ss}`;
       return `${p}在多人房（mp）里打${song}，刚${who ? `超过了${who}` : '往上超了人'}，按分数从第 ${event.from} 升到第 ${event.to}（一共 ${event.players} 个人）${where}。${fc}${ss}`;

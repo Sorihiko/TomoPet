@@ -281,7 +281,7 @@ const event = (kind, extra = {}) => ({
   assert.ok(drop.includes('8 秒里连着出了 6 个 100') && drop.includes('从 98.9% 掉到 97.8%') && drop.includes('一共 14 个 100'), drop);
   assert.ok(watch.describeEvent(event('acc-drop', { new100: 2, new50: 3, accFrom: 96, acc: 94, seconds: 6, n100: 20 })).includes('2 个 100、3 个 50'));
   const rest = watch.describeEvent(event('break', { pp: 142, n100: 14, n50: 1 }));
-  assert.ok(rest.includes('休息段（打到 50%）') && rest.includes('到现在：pp 是 142（只算已经打过的部分，打完会更高）') && rest.includes('100 有 14 个') && rest.includes('50 有 1 个') && rest.includes('最长 486 连'), rest);
+  assert.ok(rest.includes('休息段（打到 50%）') && rest.includes('到现在：pp 是 142（只算已经打过的部分，打完一般会更高）') && rest.includes('100 有 14 个') && rest.includes('50 有 1 个') && rest.includes('最长 486 连'), rest);
   assert.ok(!watch.describeEvent(event('break', { pp: 0, n100: 3, n50: 0 })).includes('pp'), '读不到 pp 就不提');
   assert.ok(watch.describeEvent(event('rank-down', { from: 2, to: 3, players: 8, names: ['RIVAL_B'] })).includes('刚被「RIVAL_B」超过了，按分数从第 2 掉到第 3（一共 8 个人）'));
   assert.ok(watch.describeEvent(event('rank-up', { from: 3, to: 1, players: 8, names: ['RIVAL_A', 'RIVAL_B'] })).includes('刚超过了「RIVAL_A」、「RIVAL_B」，按分数从第 3 升到第 1'));
@@ -535,7 +535,7 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   {
     const glossary = prompt.system.split('\n').find((line) => line.startsWith('- 不懂的术语别硬用'));
     assert.ok(glossary && Array.from(glossary).length < 520, `${glossary?.length}：${glossary}`);
-    for (const gone of ['RX', 'SD / PF', '组队赛', '打完会更高', 'HT 是降难度']) assert.ok(!glossary.includes(gone), gone);
+    for (const gone of ['RX', 'SD / PF', '组队赛', '会更高', 'HT 是降难度']) assert.ok(!glossary.includes(gone), gone);
   }
   assert.ok(prompt.system.includes('照上面给的阿拉伯数字写') && prompt.system.includes('不要改写成汉字'), '真机：5.91 星被模型写成「五倍九」');
   assert.ok(prompt.system.includes('AR 10 以下是越低越难') && prompt.system.includes('AR 10 以上才是越高越难') && prompt.system.includes('EZ 这个 mod 名字叫「简单」，实际是增加难度的') && prompt.system.includes('别说成「降难度」') && prompt.system.includes('别拿星数说它简单'), '2026-11-20 用户纠正：EZ 是加难度的；AR 10 以下越低越难');
