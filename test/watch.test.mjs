@@ -33,7 +33,7 @@ const event = (kind, extra = {}) => ({
 });
 {
   const finish = watch.describeEvent(event('finish', { rank: 'A', pp: 151, progress: 1 }));
-  for (const wanted of ['他打完了《SONG_TITLE》 [Insane]', '开了 HD，算上 mod 是 4.83 星', '评级 A', '97.42%', '486 / 800', 'miss 2 个', '151pp']) assert.ok(finish.includes(wanted), `缺「${wanted}」：${finish}`);
+  for (const wanted of ['他打完了《SONG_TITLE》 [Insane]', '开了 HD，4.83 星', '评级 A', '97.42%', '486 / 800', 'miss 2 个', '151pp']) assert.ok(finish.includes(wanted), `缺「${wanted}」：${finish}`);
   assert.ok(watch.describeEvent(event('finish', { fullCombo: true })).includes('全连'));
   // 评级是 tosu 的代号（X / XH / SH）：翻成 SS / S，银色的说明同一档（2026-11-30，真机 plays.json 里有一把 SH）
   {
@@ -211,6 +211,26 @@ const event = (kind, extra = {}) => ({
     assert.ok(rxStart.includes('BPM 250，很快；') && !rxStart.includes('点不动'), rxStart);
     assert.ok(watch.describeEvent(event('start', { mods: 'AP', map: RX_MAP })).includes('点不动'), 'AP 还是自己点');
     for (const mods of ['', 'HD', 'DT', 'HDHR']) assert.ok(!/Relax|Autopilot|不算数/.test(watch.describeEvent(event('finish', { mods, map: RX_MAP, pp: 300 }))), `${mods || '不开 mod'}：不带`);
+  }
+  // 别的 mod（2026-11-30）：只有会改星数的 mod 才写「算上 mod」；BPM 只写变速的那个 mod；HT 的低 AR 不说「更难读」；开了的 mod 各一句
+  {
+    const M = { title: 'M', version: '', stars: 5.8, maxCombo: 800, bpm: 174, bpmMin: 174, bpmMax: 174, ar: 9.3, arOriginal: 9.3, cs: 4, csOriginal: 4, rate: 1 };
+    const hd = watch.describeEvent(event('start', { mods: 'HD', map: M }));
+    assert.ok(hd.includes('《M》，开了 HD，5.8 星') && !hd.includes('算上 mod') && hd.includes('mod：HD 是缩圈不显示'), hd);
+    for (const mods of ['NF', 'SD', 'HDNF']) assert.ok(!watch.describeEvent(event('start', { mods, map: M })).includes('算上 mod'), `${mods}：不改星数`);
+    for (const mods of ['DT', 'HDDT', 'HR', 'HT', 'EZ', 'FL', 'NC']) assert.ok(watch.describeEvent(event('start', { mods, map: M })).includes(`开了 ${mods}，算上 mod 是 5.8 星`), `${mods}：改星数`);
+    const nc = watch.mapDetail({ ...M, bpm: 261, rate: 1.5 }, 'HDNC');
+    assert.ok(nc.startsWith('BPM 261（算上 NC）'), nc);
+    assert.ok(watch.mapDetail({ ...M, bpm: 261, rate: 1.5 }, 'HDDT').startsWith('BPM 261（算上 DT）'));
+    const ht = watch.mapDetail({ ...M, bpm: 131, ar: 7.7, arOriginal: 9, rate: 0.75 }, 'HT');
+    assert.ok(ht.startsWith('BPM 131（算上 HT），偏慢') && ht.includes('AR 7.7（不开 mod 是 9），偏慢（他觉得 9 以下就算慢；是 HT 把整首歌放慢了，HT 整体是降难度的）') && !ht.includes('更难读'), ht);
+    assert.ok(watch.mapDetail({ ...M, ar: 4.5, arOriginal: 9 }, 'EZHT').includes('更难读'), 'EZ 和 HT 一起开：AR 低主要是 EZ 压的，照旧说难读');
+    assert.equal(watch.modNotes(''), '');
+    assert.equal(watch.modNotes('DT'), '', 'DT 别处说过了');
+    assert.equal(watch.modNotes('HDHR'), 'mod：HD 是缩圈不显示、圈会淡出，靠读图，星数基本不变；HR 是圈更小、AR 和判定更严，谱面上下翻转。');
+    assert.ok(watch.modNotes('NC').includes('NC 就是 DT') && watch.modNotes('HT').includes('降难度') && watch.modNotes('FL').includes('光标附近') && watch.modNotes('NF').includes('分数只算一半'));
+    assert.ok(watch.describeEvent(event('finish', { mods: 'NF', map: M, rank: 'A' })).includes('NF 是不会失败'), '打完也带');
+    for (const kind of ['combo', 'combo-break', 'break', 'fail', 'quit']) assert.ok(!watch.describeEvent(event(kind, { mods: 'HDHR', map: M, lostCombo: 300, mark: 500 })).includes('mod：'), `${kind}：只在开局和打完带`);
   }
   // HR 不变速：BPM 不说「算上」；CS 变了带原值；圈很小。
   assert.equal(watch.mapDetail({ bpm: 180, bpmMin: 170, bpmMax: 200, ar: 10, arOriginal: 9.4, cs: 5.2, csOriginal: 4, rate: 1 }, 'HR'), 'BPM 180（有变速，170–200），中等；AR 10（不开 mod 是 9.4），普通；CS 5.2（不开 mod 是 4），圈很小');
@@ -487,6 +507,7 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   assert.ok(prompt.system.includes('打的过程中给的 pp 只算到现在打过的部分、打完会更高'), '打到一半的 pp 不是最终 pp');
   assert.ok(prompt.system.includes('BPM 是谱面的节拍快慢（不等于连着点的速度'), 'BPM 不等于连点速度');
   assert.ok(prompt.system.includes('SD / PF 是一失误就直接判失败的 mod'), 'SD / PF');
+  assert.ok(prompt.system.includes('HD 基本不改星数，HT 是降难度的'), 'HD / HT');
   assert.ok(prompt.system.includes('RX（Relax，自动点、只管瞄）') && prompt.system.includes('别当真本事夸'), 'RX / AP 的规则');
   assert.ok(prompt.system.includes('照上面给的阿拉伯数字写') && prompt.system.includes('不要改写成汉字'), '真机：5.91 星被模型写成「五倍九」');
   assert.ok(prompt.system.includes('AR 10 以下是越低越难') && prompt.system.includes('AR 10 以上才是越高越难') && prompt.system.includes('EZ 这个 mod 名字叫「简单」，实际是增加难度的') && prompt.system.includes('别说成「降难度」') && prompt.system.includes('别拿星数说它简单'), '2026-11-20 用户纠正：EZ 是加难度的；AR 10 以下越低越难');
@@ -561,7 +582,7 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   assert.equal(calls.remember.length, 1);
   assert.ok(calls.remember[0].text.includes('【看他打 osu】') && calls.remember[0].text.includes('打完 1 把') && calls.remember[0].text.includes('《SONG_TITLE》') && calls.remember[0].text.includes('准确率 97.42%'), calls.remember[0].text);
   assert.ok(!calls.remember[0].text.includes('这把稳啊'), '她说过的话不进小结');
-  assert.ok(calls.remember[0].text.includes('（开了 HD，算上 mod 是 4.83 星）'), calls.remember[0].text);
+  assert.ok(calls.remember[0].text.includes('（开了 HD，4.83 星）'), calls.remember[0].text);
   // 成绩和当天说了几句落盘了，换一个实例还在。
   const again = harness().service.status();
   assert.equal(again.plays.length, beforeQuit + 1);

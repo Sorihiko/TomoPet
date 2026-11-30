@@ -79,7 +79,13 @@ const rankText = (code) => {
  * 「哪张图、多难」。tosu 给的星数是**算上当前 mod 之后**的（开 DT 的 7.12 星，不开可能只有 5 星多）。
  * 用户说过：「我开完 dt 才 7.12 星，她以为我拿 7.12 星开 dt」——所以有 mod 时要写成「开了 DT，算上 mod 是 7.12 星」。
  */
-const starsText = (stars, mods) => (stars ? (mods ? `开了 ${mods}，算上 mod 是 ${stars} 星` : `${stars} 星`) : (mods ? `开了 ${mods}` : ''));
+/**
+ * 会改星数的 mod（2026-11-30）：只有开了这些才写「算上 mod」，免得 HD / NF / SD 这种不改星数的被说成「开 HD 涨到 5.8 星」。
+ * RX / AP 也算（星数照它们的玩法重算过）。
+ */
+const STAR_MODS = ['DT', 'NC', 'HT', 'DC', 'HR', 'EZ', 'FL', 'RX', 'AP', 'DA', 'WU', 'WD'];
+const changesStars = (mods) => STAR_MODS.some((code) => hasMod(mods, code));
+const starsText = (stars, mods) => (stars ? (mods ? (changesStars(mods) ? `开了 ${mods}，算上 mod 是 ${stars} 星` : `开了 ${mods}，${stars} 星`) : `${stars} 星`) : (mods ? `开了 ${mods}` : ''));
 
 /**
  * 这张图的速度：快慢在这里判断好再交给模型，不让她自己换算（开了 DT 之后的数她换算不对）。
@@ -100,9 +106,11 @@ export function bpmFeel(bpm, rulers) {
  * 难度的分界固定是 10（游戏本身的规律，用户说的就是 10），不跟尺子走；尺子（arSlowBelow / arFastAbove）只决定叫不叫「偏慢 / 偏快」。
  */
 export const AR_PIVOT = 10;
-export function arFeel(ar, rulers) {
+export function arFeel(ar, rulers, { slowed = false } = {}) {
   const r = rulersOf(rulers);
   if (!(ar > 0)) return '';
+  // 2026-11-30：开了 HT 是整首歌放慢、AR 跟着变低，HT 整体是降难度的，不说「这个 AR 更难读」
+  if (ar < r.arSlowBelow && slowed) return `偏慢（他觉得 ${r.arSlowBelow} 以下就算慢；是 HT 把整首歌放慢了，HT 整体是降难度的）`;
   if (ar < r.arSlowBelow) return `偏慢（他觉得 ${r.arSlowBelow} 以下就算慢${ar < AR_PIVOT ? `；AR ${AR_PIVOT} 以下是越低越难读，这个 AR 更难读` : ''}）`;
   if (ar > r.arFastAbove) return ar > AR_PIVOT ? `偏快（AR ${AR_PIVOT} 以上越高越难）` : '偏快';
   return '普通';
@@ -131,6 +139,19 @@ const ASSIST_NOTE = {
   CN: '（CN 是 Cinema：游戏全自动打，不是本人打的）',
 };
 const assistNote = (mods) => ASSIST_NOTE[assistedMods(mods)] || '';
+/** 常见 mod 的一句话说明（2026-11-30）：只在开局和打完时带，只说开了的；DT / EZ / RX / AP 别处说过了。 */
+const MOD_NOTES = [
+  ['HD', 'HD 是缩圈不显示、圈会淡出，靠读图，星数基本不变'],
+  ['HR', 'HR 是圈更小、AR 和判定更严，谱面上下翻转'],
+  ['NC', 'NC 就是 DT（1.5 倍速），只是音调变高'],
+  ['HT', 'HT 是 0.75 倍速，降难度的'],
+  ['FL', 'FL 是只看得见光标附近一圈'],
+  ['NF', 'NF 是不会失败，分数只算一半'],
+];
+export function modNotes(mods) {
+  const notes = MOD_NOTES.filter(([code]) => hasMod(mods, code)).map(([, note]) => note);
+  return notes.length ? `mod：${notes.join('；')}。` : '';
+}
 function csFeel(cs) {
   if (!(cs > 0)) return '';
   if (cs >= 5) return '圈很小';
@@ -143,6 +164,8 @@ function csFeel(cs) {
  * 2026-11-30：「240 左右就点不动」说的是串（连着点），不是谱面 BPM——开 DT 的跳图 BPM 过了 240，半拍一下根本不用连点。
  * 所以「很快 / 偏快」照旧按谱面 BPM 叫，「点不动」那句只跟着够快的串说；不知道有没有串时写明是说串。
  */
+/** 变速的那个 mod（BPM 后面写「算上 DT」，不写「算上 HDDT」）。 */
+const speedModOf = (mods) => ['NC', 'DT', 'HT', 'DC'].find((code) => hasMod(mods, code)) || '';
 function tapNote(bpm, r, streamTapBpm) {
   const note = r.bpmVeryFastNote;
   if (!note) return '';
@@ -156,7 +179,7 @@ export function mapDetail(map = {}, mods = '', rulers, { streamTapBpm = null } =
   const parts = [];
   if (map.bpm > 0) {
     const notes = [
-      mods && Math.abs((Number(map.rate) || 1) - 1) > 0.01 ? `算上 ${mods}` : '',
+      mods && Math.abs((Number(map.rate) || 1) - 1) > 0.01 ? `算上 ${speedModOf(mods) || mods}` : '',
       map.bpmMin > 0 && map.bpmMax > 0 && map.bpmMax - map.bpmMin >= 5 ? `有变速，${map.bpmMin}–${map.bpmMax}` : '',
     ].filter(Boolean);
     // 开了 RX / AT 不用自己点：不带「点不动」那句（2026-11-30）
@@ -167,7 +190,7 @@ export function mapDetail(map = {}, mods = '', rulers, { streamTapBpm = null } =
   }
   if (map.ar > 0) {
     const was = map.arOriginal > 0 && Math.abs(map.arOriginal - map.ar) >= 0.05 ? `（不开 mod 是 ${map.arOriginal}）` : '';
-    parts.push(`AR ${map.ar}${was}，${arFeel(map.ar, rulers)}`);
+    parts.push(`AR ${map.ar}${was}，${arFeel(map.ar, rulers, { slowed: (hasMod(mods, 'HT') || hasMod(mods, 'DC')) && !hasMod(mods, 'EZ') })}`);
   }
   if (map.cs > 0) {
     const was = map.csOriginal > 0 && Math.abs(map.csOriginal - map.cs) >= 0.05 ? `（不开 mod 是 ${map.csOriginal}）` : '';
@@ -262,7 +285,7 @@ export function describeEvent(event, { pronoun = '他', rulers, mapInfo = null }
       const kind = mapInfoText(mapInfo);
       // 主要考什么：偏 aim 还是偏手速（tosu 算好的星数）
       const skill = skillFeel(event.map);
-      return `${p}刚开始打一张图：${song}。${kind}${skill ? `主要考的：${skill}。` : ''}${detail ? `这张图：${detail}。` : ''}${event.retries ? `这张已经重开了 ${event.retries} 次。` : ''}`;
+      return `${p}刚开始打一张图：${song}。${kind}${skill ? `主要考的：${skill}。` : ''}${detail ? `这张图：${detail}。` : ''}${modNotes(event.mods)}${event.retries ? `这张已经重开了 ${event.retries} 次。` : ''}`;
     }
     case 'combo':
       return `${p}正在打${song}，连击刚过 ${event.mark}${where}，现在准确率 ${event.acc}%，miss ${event.miss} 个。${fc}${ss}`;
@@ -284,7 +307,7 @@ export function describeEvent(event, { pronoun = '他', rulers, mapInfo = null }
     case 'retry':
       return `${p}把${song}重开了，这是第 ${event.retries} 次重开。上一把${event.before?.progress != null ? `打到 ${percent(event.before.progress)}` : '没打多远'}，准确率 ${event.before?.acc ?? '?'}%，miss ${event.before?.miss ?? '?'} 个。`;
     case 'finish':
-      return `${p}打完了${song}。成绩：评级 ${rankText(event.rank)}，准确率 ${event.acc}%，最大连击 ${event.peakCombo}${event.map.maxCombo ? ` / ${event.map.maxCombo}` : ''}，miss ${event.miss} 个${event.pp ? `，${event.pp}pp${assistedMods(event.mods) ? `（开了 ${assistedMods(event.mods)} 不算数）` : ''}` : ''}。${fcResult(event)}${event.retries ? `这张之前重开了 ${event.retries} 次。` : ''}${place}`;
+      return `${p}打完了${song}。成绩：评级 ${rankText(event.rank)}，准确率 ${event.acc}%，最大连击 ${event.peakCombo}${event.map.maxCombo ? ` / ${event.map.maxCombo}` : ''}，miss ${event.miss} 个${event.pp ? `，${event.pp}pp${assistedMods(event.mods) ? `（开了 ${assistedMods(event.mods)} 不算数）` : ''}` : ''}。${fcResult(event)}${modNotes(event.mods)}${event.retries ? `这张之前重开了 ${event.retries} 次。` : ''}${place}`;
     case 'fail': {
       // 开着 PF / SD 是一失误就判失败，不是血条没了（2026-11-30；tosu 可能给 SDPF，先看 PF）
       const cause = hasMod(event.mods, 'PF') ? '开着 PF（Perfect：出一个不是 300 的或者断一次连就直接判失败），不是没血了'
@@ -493,7 +516,7 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
         : resting
         ? '- 可以报一两个数（比如出了多少个 100、现在准确率），再带一句你的看法；不要把所有数都念一遍。'
         : '- 不要念数据流水账（不要把准确率、连击数一个个报一遍），最多提一个数。',
-      '- 不懂的术语别硬用。知道这些就够了：miss 是没点到；连击断了很可惜；全连（FC）是从头到尾连击没断过（没有 miss、没有滑条断），很厉害，漏接几个滑条尾、最大连击比满的少一点也算全连；miss 0 不等于全连（滑条断不算 miss，但会断连）；算不算全连、全连还在不在，给你的话里写了，照着说；评级从高到低是 SS、S、A、B、C、D（银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档，不是另一档评级）：SS 只有 100% 准确率才有（一个 100、50、miss 都没有），出过一个 100 / 50 / miss 这一把就不可能 SS 了，别说「稳住就能 SS」「差一点 SS」；有 miss 就拿不到 S 和 SS，最高 A；S 要没有 miss 而且很准（stable 是 300 占九成以上、50 不超过 1%，lazer 是准确率 95% 以上），0 miss 不等于 S，别打包票说能拿 S；99% 准确率已经很准，但离 SS 不是差一点；打的过程中给你的话里写了这一把还能不能 SS，照着说；星数越高越难，这里给你的星数都是算上 mod 之后的（开了 DT 之类会变难，星数已经包含了）；BPM 是谱面的节拍快慢（不等于连着点的速度，跳一般是半拍一下），AR 是圈出现得多快，CS 是圈的大小，快慢已经替你判断好了，照着说，别自己换算；100 和 50 是点到了但不够准，会掉准确率；pp 是这一把的表现分，越高越好，打的过程中给的 pp 只算到现在打过的部分、打完会更高，别说「这把才 X pp」；mp 是多人房，几个人同时打同一张图比分数；RX（Relax，自动点、只管瞄）和 AP（Autopilot，自动瞄、只管点）是辅助 mod，不上榜、没有 pp，开了它们的星数、pp、全连别当真本事夸，也别和正常打的比。SD / PF 是一失误就直接判失败的 mod，开着它们失败别说「没血了」。',
+      '- 不懂的术语别硬用。知道这些就够了：miss 是没点到；连击断了很可惜；全连（FC）是从头到尾连击没断过（没有 miss、没有滑条断），很厉害，漏接几个滑条尾、最大连击比满的少一点也算全连；miss 0 不等于全连（滑条断不算 miss，但会断连）；算不算全连、全连还在不在，给你的话里写了，照着说；评级从高到低是 SS、S、A、B、C、D（银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档，不是另一档评级）：SS 只有 100% 准确率才有（一个 100、50、miss 都没有），出过一个 100 / 50 / miss 这一把就不可能 SS 了，别说「稳住就能 SS」「差一点 SS」；有 miss 就拿不到 S 和 SS，最高 A；S 要没有 miss 而且很准（stable 是 300 占九成以上、50 不超过 1%，lazer 是准确率 95% 以上），0 miss 不等于 S，别打包票说能拿 S；99% 准确率已经很准，但离 SS 不是差一点；打的过程中给你的话里写了这一把还能不能 SS，照着说；星数越高越难，这里给你的星数都是算上 mod 之后的（开了 DT 之类会变难，星数已经包含了；HD 基本不改星数，HT 是降难度的）；BPM 是谱面的节拍快慢（不等于连着点的速度，跳一般是半拍一下），AR 是圈出现得多快，CS 是圈的大小，快慢已经替你判断好了，照着说，别自己换算；100 和 50 是点到了但不够准，会掉准确率；pp 是这一把的表现分，越高越好，打的过程中给的 pp 只算到现在打过的部分、打完会更高，别说「这把才 X pp」；mp 是多人房，几个人同时打同一张图比分数；RX（Relax，自动点、只管瞄）和 AP（Autopilot，自动瞄、只管点）是辅助 mod，不上榜、没有 pp，开了它们的星数、pp、全连别当真本事夸，也别和正常打的比。SD / PF 是一失误就直接判失败的 mod，开着它们失败别说「没血了」。',
       // 2026-11-20 用户纠正：「EZ mod 是增加难度的不是降低难度的，ar10 以下 ar 越低谱面越难，ar10 以上才是越高越难」。
       `- 关于难度别想当然：AR 不是越低越简单——AR ${AR_PIVOT} 以下是越低越难（圈在屏幕上留得久、挤在一起，更难读），AR ${AR_PIVOT} 以上才是越高越难。EZ 这个 mod 名字叫「简单」，实际是增加难度的（它把 AR 压低，更难读）：开了 EZ 别说成「降难度」「变简单了」，EZ 会把星数算低，别拿星数说它简单。`,
       // 2026-11-19 真机：5.91 星被写成「五倍九硬开 DT」——模型自己把数字改写成汉字写歪了。念出来时会把数字转成读音，这里不用它管。
