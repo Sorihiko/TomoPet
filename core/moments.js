@@ -68,10 +68,13 @@ export function momentOf(event) {
 /**
  * 这一下之后「在不在打图」：开局 / 重开 → true；打完 / 失败 / 退出 → false；别的不变（返回 null）。
  * 角色打图时保持专注的姿势，休息段里喝水（renderer/sprite-director.js）。
+ * 回放的开局不算在打；回放的结束照样放下：看自己的回放时开局认不出是回放（打完才认出来，见 core/events.js 的 finishes），
+ * 开局那会儿已经进了「打图中」，结束再不放下，她就一直停在打图的姿势上（复核 2026-11-30）。
  */
 export function playingAfter(event) {
-  if (!event || event.replay) return null;
-  if (event.kind === 'start' || event.kind === 'retry') return true;
+  if (!event) return null;
   if (event.kind === 'finish' || event.kind === 'fail' || event.kind === 'quit') return false;
+  if (event.replay) return null;
+  if (event.kind === 'start' || event.kind === 'retry') return true;
   return null;
 }

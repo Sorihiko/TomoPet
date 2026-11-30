@@ -37,6 +37,9 @@ const { frame, kinds } = await import('./fixtures.mjs');
   for (const [event] of cases) { const m = momentOf(event); if (m) assert.ok(MOMENTS.includes(m), `${m} 要在 MOMENTS 里`); }
   assert.deepEqual(['start', 'retry', 'finish', 'fail', 'quit', 'combo', 'break'].map((kind) => playingAfter(ev(kind))), [true, true, false, false, false, null, null]);
   assert.equal(playingAfter(ev('start', { replay: true })), null, '看回放不算在打');
+  assert.equal(playingAfter(ev('combo', { replay: true })), null);
+  // 回放的结束也放下「打图中」：看自己的回放开局认不出来，打完才知道是回放（复核 2026-11-30）。
+  assert.deepEqual(['finish', 'fail', 'quit'].map((kind) => playingAfter(ev(kind, { replay: true }))), [false, false, false]);
 }
 
 // ── 休息段结束（osu-pet 加的事件）────────────────────────────────────────────
@@ -97,12 +100,18 @@ const event = (kind, extra = {}) => ({ kind, at: 0, replay: false, retries: 0, p
   assert.deepEqual(r, { said: false, reason: 'pose-only' });
   assert.deepEqual(calls.counter.at(-1), { moment: 'break-end', playing: true });
   assert.ok(!service.status().skipped.some((s) => s.kind === 'break-end'));
-  // 看回放：什么都不发。
+  // 看回放：打的过程中什么都不发。
   const n = calls.pet.length;
   await service.handleEvent(event('combo', { at: state.clock, replay: true, mark: 500 }));
-  await service.handleEvent(event('finish', { at: state.clock, replay: true, fullCombo: true }));
   assert.equal(calls.pet.length, n);
+  // 看自己的回放：开局当成在打（认不出来），打完才认出是回放——不换姿势，但「打图中」要放下（复核 2026-11-30）。
+  await service.handleEvent(event('finish', { at: state.clock, replay: true, fullCombo: true }));
+  assert.deepEqual(calls.pet.slice(n), [{ moment: null, playing: false }]);
+  assert.deepEqual(calls.counter.at(-1), { moment: null, playing: false });
+  assert.equal(service.status().posePlaying, false);
   // 全连打完：换姿势 + 退出「打图中」。
+  await service.handleEvent(event('start', { at: state.clock }));
+  assert.equal(service.status().posePlaying, true);
   state.clock += 7000;
   await service.handleEvent(event('finish', { at: state.clock, fullCombo: true, rank: 'S', progress: 1 }));
   assert.deepEqual(calls.pet.at(-1), { moment: 'fc', playing: false });
