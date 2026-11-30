@@ -323,7 +323,9 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
       const rank = (hasResults && results.rank) || run.rank;
       const mods = (hasResults && results.mods) || run.mods;
       const done = { key: run.key, scores, miss, maxCombo, mods: modsKey(mods) };
-      const perfect = (miss === 0 && run.n100 === 0 && run.n50 === 0 && run.sliderBreaks === 0)
+      // 全连（含 SS）不比：lazer 的计分里两次全连只要 100 / 50 个数一样，分数、miss、最大连击就全一样，
+      // 分数对上说明不了是回放（复核发现）。宁可自己全连的回放多记一次，也不能把真打的全连当成回放丢掉（2026-11-30）
+      const perfect = (miss === 0 && run.sliderBreaks === 0)
         || [rank, run.rank].some((r) => PERFECT_RANKS.has(String(r || '').toUpperCase()));
       const ownReplay = !run.replay && !perfect && finishes.some((prev) => prev.key === done.key
         && prev.miss === done.miss && prev.maxCombo === done.maxCombo && prev.mods === done.mods

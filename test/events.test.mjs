@@ -175,6 +175,15 @@ import { MAP, frame, kinds } from './fixtures.mjs';
     const [done] = quick.feed(normalizeSnapshot(frame({ state: 5 })), at + 2);
     assert.deepEqual([done.kind, done.replay], ['finish', false], `第 ${at / 10 + 1} 遍 SS`);
   }
+  // 不是 SS 的全连也一样（lazer 的计分：两次全连都只有一个 100，分数、miss、最大连击全一样）：两把都是真打的
+  const fc = createOsuTracker();
+  const FC_RESULTS = { score: 987_654, accuracy: 99.9, hits: { 0: 0, 100: 1 }, maxCombo: 800, rank: 'S', pp: { current: 240 } };
+  for (const at of [0, 10]) {
+    fc.feed(normalizeSnapshot(frame({ time: 0 })), at);
+    fc.feed(normalizeSnapshot(frame({ time: 100_900, score: 987_654, combo: 800, maxCombo: 800, n100: 1, acc: 99.9 })), at + 1);
+    const [done] = fc.feed(normalizeSnapshot(frame({ state: 7, time: 101_500, results: FC_RESULTS })), at + 2);
+    assert.deepEqual([done.kind, done.replay], ['finish', false], `第 ${at / 10 + 1} 遍全连（一个 100）`);
+  }
 }
 {
   // 失败画面上直接点重开（stable 的失败画面还是「打图」界面）：先报失败，再报重开。
