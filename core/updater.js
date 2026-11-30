@@ -305,10 +305,10 @@ export function createUpdater({
   }
 
   function expand(zip, dest) {
-    const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
+    // 路径走环境变量，不拼进命令（2026-11-30 复核发现：PowerShell 把 ‘ ’ 这些弯引号也当单引号，用户名里带 ’ 时解压必失败）
     return new Promise((resolve, reject) => {
-      run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ProgressPreference='SilentlyContinue'; Expand-Archive -LiteralPath ${q(zip)} -DestinationPath ${q(dest)} -Force`],
-        { timeout: 10 * 60_000, windowsHide: true }, (error, _stdout, stderr) => {
+      run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "$ProgressPreference='SilentlyContinue'; Expand-Archive -LiteralPath $env:TOMOPET_UPDATE_ZIP -DestinationPath $env:TOMOPET_UPDATE_DEST -Force"],
+        { timeout: 10 * 60_000, windowsHide: true, env: { ...process.env, TOMOPET_UPDATE_ZIP: zip, TOMOPET_UPDATE_DEST: dest } }, (error, _stdout, stderr) => {
           if (error) reject(codedError('update.unzip-failed', `解压新版本失败：${String(stderr || error.message).trim().slice(0, 160)}`, '看看系统临时文件夹所在的盘还有没有空间，再点一次「更新」。'));
           else resolve();
         });

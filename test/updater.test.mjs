@@ -237,6 +237,21 @@ if (isWin) {
     await new Promise((r) => setTimeout(r, 400));
   }
 
+  // 临时文件夹路径里有弯引号（C:\Users\O’Brien）：照样能解压（PowerShell 把 ’ 也当单引号，2026-11-30 复核发现原来解压必失败）
+  {
+    const curlyTemp = path.join(sandbox, 'Bob O’Neil ‘x‛ $HOME');
+    fs.mkdirSync(curlyTemp, { recursive: true });
+    const u = createUpdater({
+      currentVersion: '0.1.0', fetchImpl: viaLocal(rel({ assets: asset() })), tempDir: curlyTemp, exePath: path.join(appDir, 'TomoPet.exe'),
+      isPackaged: true, logFile: path.join(sandbox, 'log.txt'), quit: () => {}, platform: 'win32',
+      spawnImpl: (c, a) => { fs.writeFileSync(path.join(a[a.indexOf('-Work') + 1], 'started'), 'ok'); return { on() {}, unref() {} }; },
+    });
+    await u.check();
+    assert.equal((await u.install()).phase, 'restarting');
+    assert.ok(fs.existsSync(path.join(curlyTemp, 'TomoPet-update', 'x', 'TomoPet-0.2.0-win-x64', 'TomoPet.exe')), '解压到了弯引号路径下');
+    await new Promise((r) => setTimeout(r, 400));
+  }
+
   // 写盘出错（盘满了）：报错、能再点一次，不卡在「正在下载」（复核发现原来主进程弹异常、一直卡着）
   {
     const u = createUpdater({
