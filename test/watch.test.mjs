@@ -478,6 +478,7 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   assert.ok(prompt.system.includes('SS 只有 100% 准确率才有') && prompt.system.includes('别说「稳住就能 SS」') && prompt.system.includes('有 miss 就拿不到 S 和 SS'), '2026-11-30：SS 要 100% 准确率（她说过「99acc 稳住就能SS了」）');
   assert.ok(prompt.system.includes('银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档'), '银色评级不是另一档');
   assert.ok(prompt.system.includes('全连（FC）是从头到尾连击没断过') && prompt.system.includes('漏接几个滑条尾') && prompt.system.includes('miss 0 不等于全连') && !prompt.system.includes('一个都没漏'), '全连的说法（2026-11-30 用户定的）');
+  assert.ok(prompt.system.includes('S 要没有 miss 而且很准（stable 是 300 占九成以上、50 不超过 1%，lazer 是准确率 95% 以上）') && prompt.system.includes('0 miss 不等于 S'), 'S 的条件（2026-11-30）');
   assert.ok(prompt.system.includes('打的过程中给的 pp 只算到现在打过的部分、打完会更高'), '打到一半的 pp 不是最终 pp');
   assert.ok(prompt.system.includes('BPM 是谱面的节拍快慢（不等于连着点的速度'), 'BPM 不等于连点速度');
   assert.ok(prompt.system.includes('RX（Relax，自动点、只管瞄）') && prompt.system.includes('别当真本事夸'), 'RX / AP 的规则');
