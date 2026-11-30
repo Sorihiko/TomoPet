@@ -9,6 +9,8 @@
 import fs from 'node:fs';
 import { failureOf, codedError } from '../core/store.js';
 
+const isFile = (file) => { try { return fs.statSync(file).isFile(); } catch { return false; } };
+
 /** osu! 官网建 OAuth 应用的地方（设置「高级」里的按钮打开它）。 */
 export const OSU_OAUTH_PAGE = 'https://osu.ppy.sh/home/account/edit#oauth';
 import { nextSteps } from '../core/next-step.js';
@@ -119,7 +121,8 @@ export function createApi({ configStore, service, llm, tts, overlay, pet, skins,
     'tosu.pickDir': async () => {
       const folder = await shell.pickFolder('选 tosu.exe 所在的文件夹');
       if (!folder) return { ok: true, canceled: true };
-      if (!fs.existsSync(`${folder}/tosu.exe`) && !fs.existsSync(`${folder}/tosu`)) throw codedError('osu.counter-bad-dir', '这个文件夹里没有 tosu.exe', '选 tosu.exe 所在的那个文件夹（不是它的 static 文件夹）。');
+      // 得是文件：existsSync 对文件夹也是 true，选到「tosu」文件夹的上一层会被当成对的（2026-11-30）
+      if (!isFile(`${folder}/tosu.exe`) && !isFile(`${folder}/tosu`)) throw codedError('osu.counter-bad-dir', '这个文件夹里没有 tosu.exe', '选 tosu.exe 所在的那个文件夹（不是它的 static 文件夹）。');
       configStore.save({ counter: { tosuDir: folder } });
       onConfigChanged();
       return state();

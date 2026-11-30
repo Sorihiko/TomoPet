@@ -188,6 +188,15 @@ const baseStatus = () => ({
   state.pick = path.join(sandbox, 'tosu');
   fs.mkdirSync(state.pick, { recursive: true });
   fs.writeFileSync(path.join(state.pick, 'tosu.exe'), '');
+  // 选到上一层（里面只有一个叫 tosu 的文件夹）、或者 tosu.exe 是个文件夹：都不算
+  const tosuDirBefore = configStore.get().counter.tosuDir;
+  state.pick = sandbox;
+  failed(await api.call('tosu.pickDir'), 'osu.counter-bad-dir');
+  state.pick = path.join(sandbox, 'fake-tosu');
+  fs.mkdirSync(path.join(state.pick, 'tosu.exe'), { recursive: true });
+  failed(await api.call('tosu.pickDir'), 'osu.counter-bad-dir');
+  assert.equal(configStore.get().counter.tosuDir, tosuDirBefore, '选错了不改设置');
+  state.pick = path.join(sandbox, 'tosu');
   assert.equal((await api.call('tosu.pickDir')).config.counter.tosuDir, state.pick);
 
   // 打开文件夹 / 复制 / 开网页：只开允许的。
