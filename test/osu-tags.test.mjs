@@ -357,5 +357,17 @@ function mapText({ stream = true, jumps = true } = {}) {
   assert.equal((await createOsuApi({ config: () => cfg, cacheFile: bad, now: () => clock, fetchImpl: async (url) => (String(url).endsWith('/oauth/token') ? json(200, { access_token: 'T', expires_in: 86400 }) : json(200, SET)) }).userTags({ setId: 2104327, beatmapId: 4415495 })).tags.length, 4);
 }
 
+{
+  // 标签说的是风格和考点，不是难度（2026-11-30 复核：expression/simple 原来叫「简单直观」，难图也被说成「简单」）
+  const { TAG_NAMES_ZH } = await import('../core/tag-names.js');
+  const text = mapInfoText({ tags: [{ name: 'skillset/jumps', count: 30 }, { name: 'expression/simple', count: 12 }], profileText: '' });
+  assert.ok(text.includes('跳图、编排朴素'), text);
+  assert.ok(!text.includes('简单直观'), text);
+  // 表里任何叫法说到「简单 / 好打 / 容易」，都得是「不代表…」这种否定说法
+  for (const [name, zh] of Object.entries(TAG_NAMES_ZH)) {
+    if (/简单|好打|容易|轻松/.test(zh)) assert.ok(/不代表/.test(zh), `${name}「${zh}」会被当成说图简单`);
+  }
+}
+
 fs.rmSync(sandbox, { recursive: true, force: true });
 console.log('osu-tags: ok');

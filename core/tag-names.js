@@ -64,7 +64,8 @@ export const TAG_NAMES_ZH = Object.freeze({
   'style/messy': '故意排得乱',
   'style/avant-garde': '前卫实验',
   // 表现
-  'expression/simple': '简单直观',
+  // 2026-11-30：说的是排法朴素好读，不是图简单（原来叫「简单直观」，6.8 星的图她也说「简单」）
+  'expression/simple': '编排朴素（说排法，不代表图简单）',
   'expression/difficulty spike': '有突然变难的地方',
   'expression/high contrast': '段落反差大',
   'expression/progression': '越打越难',
