@@ -38,6 +38,17 @@ const expectCode = async (promise, code) => assert.rejects(promise, (error) => {
   assert.equal(speakableText('20个300'), '二十个300');
   assert.equal(speakableText('4.5个'), '4点五个', '小数不当整数改');
   assert.equal(speakableText('123456789个'), '123456789个', '太长的不改');
+  // 千分位逗号、「第2个」（2026-11-30）：原来 1,024 combo → 「1,二十四 combo」，第2个 → 「第两个」。
+  assert.equal(speakableText('1,024 combo断了'), '一千零二十四 combo断了');
+  assert.equal(speakableText('1,000个'), '一千个');
+  assert.equal(speakableText('打了1,024个note'), '打了一千零二十四个note');
+  assert.equal(speakableText('12,345 连'), '一万二千三百四十五 连');
+  assert.equal(speakableText('1,234,567个'), '一百二十三万四千五百六十七个');
+  assert.equal(speakableText('第2个miss'), '第二个miss');
+  assert.equal(speakableText('第 2 个'), '第 二个');
+  assert.equal(speakableText('第12个'), '第十二个');
+  assert.equal(speakableText('1，024 combo'), '1，024 combo', '中文逗号多半是列举：不拼起来，也不只换后半截');
+  assert.equal(speakableText('1,2个'), '1,2个', '不是千分位的逗号：后半截也不动');
 }
 {
   const cases = [[0, '零'], [1, '一'], [10, '十'], [11, '十一'], [20, '二十'], [105, '一百零五'], [110, '一百一十'], [1000, '一千'], [1005, '一千零五'], [1050, '一千零五十'], [10000, '一万'], [10001, '一万零一'], [10100, '一万零一百'], [21000, '二万一千'], [110000, '十一万'], [1234567, '一百二十三万四千五百六十七'], [99999999, '九千九百九十九万九千九百九十九']];

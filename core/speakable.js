@@ -47,20 +47,25 @@ export function chineseNumber(n) {
 
 export function speakableText(text) {
   return String(text ?? '')
+    // 千分位的逗号先去掉（2026-11-30）：不然下面只换最后一段，1,024 combo → 「1,二十四 combo」。
+    // 只认英文逗号、每段正好三位的；中文逗号多半是在列举，不动。
+    .replace(/(?<![\d.．,，])\d{1,3}(?:,\d{3})+(?![\d,，])/g, (match) => match.replace(/,/g, ''))
     .replace(/(\d+(?:[.．]\d+)?)\s*[%％]/g, '百分之$1')
     .replace(/(?<!\d)([01]?\d|2[0-3])[:：]([0-5]\d)(?!\d)/g, '$1点$2')
     .replace(/\d+(?:[.．]\d+)+/g, (match) => {
       const [whole, ...rest] = match.split(/[.．]/);
       return [whole, ...rest.map((part) => part.replace(/\d/g, (d) => DIGIT_WORDS[Number(d)]))].join('点');
     })
-    // 数字紧跟「个」（中间可以有空格）：写成汉字。2 个 → 两个（「二个」不是这么说的）。
-    .replace(/(?<![\d.．])(\d{1,8})\s*个/g, (match, digits) => {
+    // 数字紧跟「个」（中间可以有空格）：写成汉字。2 个 → 两个（「二个」不是这么说的）；但「第2个」是第二个。
+    // 前面紧挨着逗号的也不动：那是别人家的一段数字（1，024个），只换后半截会念错。
+    .replace(/(?<![\d.．,，])(\d{1,8})\s*个/g, (match, digits, offset, all) => {
       const n = Number(digits);
-      const words = n === 2 ? '两' : chineseNumber(n);
+      const ordinal = /第\s*$/.test(all.slice(Math.max(0, offset - 3), offset));
+      const words = n === 2 && !ordinal ? '两' : chineseNumber(n);
       return words ? `${words}个` : match;
     })
     // 连击数（998 combo / 998 连）：写成汉字，免得被念成「九九八」（2026-11-20 用户：「应该是 998 combo 断了，不是九九八断了」）。
-    .replace(/(?<![\d.．])(\d{1,8})(\s*)(combo|连)/gi, (match, digits, space, unit) => {
+    .replace(/(?<![\d.．,，])(\d{1,8})(\s*)(combo|连)/gi, (match, digits, space, unit) => {
       const words = chineseNumber(Number(digits));
       return words ? `${words}${space}${unit}` : match;
     });
