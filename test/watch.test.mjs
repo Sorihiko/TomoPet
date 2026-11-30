@@ -60,6 +60,26 @@ const event = (kind, extra = {}) => ({
   // 自己写的称呼（2026-11-27：「可以叫我大狗」）
   assert.ok(watch.describeEvent(event('fail'), { pronoun: '大狗' }).startsWith('大狗打《SONG_TITLE》'));
   assert.ok(watch.describeEvent(event('finish', { multi: true, place: { rank: 2, players: 8 } }), { pronoun: 'TA' }).includes('TA排第 2'));
+  // 还能不能 SS（2026-11-30 朋友那边：99% 准确率时她说「99acc 稳住就能SS了」）：打的过程中直接告诉她
+  {
+    const NO_SS = '已经不可能 SS 了';
+    const CAN_SS = '打完就是 SS';
+    const clean = { acc: 100, n100: 0, n50: 0, miss: 0 };
+    assert.ok(watch.ssChance({ acc: 99.1, n100: 3, n50: 0, miss: 0 }).includes(NO_SS), '99% 准确率：出过 100 就不可能 SS');
+    assert.ok(watch.ssChance({ ...clean, n50: 1 }).includes(NO_SS));
+    assert.ok(watch.ssChance({ ...clean, miss: 1 }).includes(NO_SS));
+    assert.ok(watch.ssChance({ acc: 99.99 }).includes(NO_SS), '读不到个数时看准确率');
+    assert.ok(watch.ssChance(clean).includes(CAN_SS), '一个都没漏：还有机会 SS');
+    assert.equal(watch.ssChance({}), '', '都读不到就不写');
+    for (const kind of ['combo', 'combo-break', 'acc-drop', 'break', 'rank-up', 'rank-down']) {
+      assert.ok(watch.describeEvent(event(kind, { acc: 99.1, n100: 3, n50: 0, miss: 0, lostCombo: 300, mark: 500, from: 2, to: 1, players: 4, new100: 3, new50: 0, accFrom: 99.8, seconds: 8 })).includes(NO_SS), `${kind}：带上不可能 SS`);
+      assert.ok(watch.describeEvent(event(kind, { ...clean, lostCombo: 300, mark: 500, from: 2, to: 1, players: 4, new100: 0, new50: 0, accFrom: 100, seconds: 8 })).includes(CAN_SS), `${kind}：带上还能 SS`);
+    }
+    for (const kind of ['start', 'finish', 'fail', 'quit', 'retry']) {
+      const text = watch.describeEvent(event(kind, { acc: 99.1, n100: 3, rank: 'S', before: { progress: 0.5, acc: 99, miss: 0 } }));
+      assert.ok(!text.includes(NO_SS) && !text.includes(CAN_SS), `${kind}：不带（开局还没打、结束时有真的评级）`);
+    }
+  }
   // 滑条断要说清楚；全连没了要说出来（用户：「我 sliderbreak 之后她没反应」）。
   const text = watch.describeEvent({ kind: 'combo-break', map: { title: 'T', version: '', stars: 5.58, maxCombo: 732 }, mods: '', progress: 0.4, lostCombo: 80, sliderBreak: true, fcLost: true, acc: 99.1, miss: 0 });
   assert.ok(text.includes('80 连断在了滑条上') && text.includes('全连（FC）就没了'), text);
@@ -375,6 +395,7 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   const prompt = calls.complete[0];
   assert.ok(prompt.system.includes('ROLE') && prompt.system.includes('PERSONA_TEXT') && prompt.system.includes('MEMORY_TEXT') && prompt.system.includes('OWNER_NAME'), '人设、最近几场的小结、称呼都带上');
   assert.ok(prompt.system.includes('不超过 40 个字') && prompt.system.includes('不要念数据流水账'));
+  assert.ok(prompt.system.includes('SS 只有 100% 准确率才有') && prompt.system.includes('别说「稳住就能 SS」') && prompt.system.includes('有 miss 就拿不到 S 和 SS'), '2026-11-30：SS 要 100% 准确率（她说过「99acc 稳住就能SS了」）');
   assert.ok(prompt.system.includes('照上面给的阿拉伯数字写') && prompt.system.includes('不要改写成汉字'), '真机：5.91 星被模型写成「五倍九」');
   assert.ok(prompt.system.includes('AR 10 以下是越低越难') && prompt.system.includes('AR 10 以上才是越高越难') && prompt.system.includes('EZ 这个 mod 名字叫「简单」，实际是增加难度的') && prompt.system.includes('别说成「降难度」') && prompt.system.includes('别拿星数说它简单'), '2026-11-20 用户纠正：EZ 是加难度的；AR 10 以下越低越难');
   assert.ok(prompt.user.includes('打完了《SONG_TITLE》') && prompt.user.includes('评级 A') && prompt.user.endsWith('对他说一句。'));
