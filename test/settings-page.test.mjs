@@ -146,6 +146,15 @@ function pick(name) {
 }
 const el = new Function('document', `${pick('el')}\nreturn el;`)(fakeDocument);
 
+// 评级显示成 SS / 银SS / 银S，不显示 X / XH / SH；上色的 class 还用原代号（2026-11-30 用户）
+{
+  const rankName = new Function(`${pick('rankName')}\nreturn rankName;`)();
+  assert.deepEqual(['X', 'XH', 'SSH', 'SH', 'S', 'a', '', undefined].map(rankName), ['SS', '银SS', '银SS', '银S', 'S', 'A', '?', '?']);
+  const playResult = new Function('rankName', 'RESULT', `${pick('playResult')}\nreturn playResult;`)(rankName, {});
+  assert.equal(playResult({ result: 'finish', rank: 'SH', pp: 211 }), '银S 211pp');
+  assert.ok(js.includes("(play.fullCombo ? 'FC' : rankName(play.rank))") && js.includes('RANK_CLASS(play.rank)'), '总览的方块写叫法，class 用原代号');
+}
+
 // 「下一步」每 1.5 秒刷新：内容没变就不重画，正在点的那一条还是原来那个元素（不然按下和松开之间换了元素，点击就丢了）
 {
   assert.ok(js.includes("let stepsKey = '';"), '「下一步」记着上次画的内容');

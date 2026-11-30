@@ -24,9 +24,9 @@ import { MAP, frame, kinds } from './fixtures.mjs';
 }
 
 {
-  // 评级代号翻成玩家说的评级（2026-11-30：「评级 SH」「评级 X」原样给了模型）
+  // 评级代号翻成玩家说的评级（2026-11-30：「评级 SH」「评级 X」原样给了模型；用户要银的叫「银S / 银SS」）
   const codes = ['X', 'XH', 'SSH', 'SS', 'SH', 'S', 'A', 'B', 'C', 'D', 'xh', ' sh ', '', null, undefined, 'F'];
-  assert.deepEqual(codes.map(rankLabel), ['SS', 'SS', 'SS', 'SS', 'S', 'S', 'A', 'B', 'C', 'D', 'SS', 'S', '', '', '', '']);
+  assert.deepEqual(codes.map(rankLabel), ['SS', '银SS', '银SS', 'SS', '银S', 'S', 'A', 'B', 'C', 'D', '银SS', '银S', '', '', '', '']);
   assert.deepEqual(['XH', 'SH', 'SSH', 'X', 'S', ''].map(isSilverRank), [true, true, true, false, false, false]);
 }
 

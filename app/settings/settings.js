@@ -369,8 +369,13 @@
     stageShowPose(stage.index + 1);
   }, 2600);
   const RANK_CLASS = (rank) => `r-${String(rank || '').toLowerCase()}`;
+  /** 评级的叫法：X → SS，XH → 银SS，SH → 银S，别的照原样（2026-11-30 用户：很多人看不懂 X / XH / SH）。上色还按原代号。 */
+  function rankName(rank) {
+    const code = String(rank || '').trim().toUpperCase();
+    return { X: 'SS', SS: 'SS', XH: '银SS', SSH: '银SS', SH: '银S' }[code] || code || '?';
+  }
   function playResult(play) {
-    if (play.result === 'finish') return `${play.rank || '?'}${play.fullCombo ? ' 全连' : ''}${play.pp ? ` ${play.pp}pp` : ''}`;
+    if (play.result === 'finish') return `${rankName(play.rank)}${play.fullCombo ? ' 全连' : ''}${play.pp ? ` ${play.pp}pp` : ''}`;
     return `${RESULT[play.result] || play.result}${play.progress != null ? ` ${Math.round(play.progress * 100)}%` : ''}`;
   }
 
@@ -530,12 +535,13 @@
 
     // 总览：最近几把（前 5 把）
     setChildren($('#plays-mini'), ...(status.plays.length ? status.plays.slice(0, 5).map((play) => {
-      const rankText = play.result === 'finish' ? (play.fullCombo ? 'FC' : (play.rank || '?')) : (play.result === 'fail' ? '失败' : '退出');
+      const rankText = play.result === 'finish' ? (play.fullCombo ? 'FC' : rankName(play.rank)) : (play.result === 'fail' ? '失败' : '退出');
       const rankClass = play.result === 'finish' ? (play.fullCombo ? 'fc' : RANK_CLASS(play.rank)) : 'fail';
       const detail = [play.version ? `[${play.version}]` : '', play.stars ? `${play.stars}★` : '', play.mods ? `+${play.mods}` : '',
         play.result === 'finish' ? `${play.peakCombo}${play.maxCombo ? `/${play.maxCombo}` : ''} 连` : (play.progress != null ? `打到 ${Math.round(play.progress * 100)}%` : ''), play.miss ? `${play.miss} miss` : ''].filter(Boolean).join(' · ');
       return el('li', {},
-        el('span', { class: `rank ${rankClass}${play.result !== 'finish' ? ' small' : ''}`, text: rankText }),
+        // 「银SS」三个字在 32px 的方块里放不下，和「失败」一样用小字
+        el('span', { class: `rank ${rankClass}${play.result !== 'finish' || rankText.length > 2 ? ' small' : ''}`, text: rankText }),
         el('span', { class: 'song', title: `${play.title || ''}\n${detail}` }, el('b', { text: play.title || '（读不到歌名）' }), el('small', { text: detail })),
         el('span', { class: 'acc' }, el('b', { text: `${play.acc}%` }), el('small', { text: clock(play.at) })));
     }) : [el('li', { class: 'empty', text: '还没有成绩。打一把就有了。' })]));

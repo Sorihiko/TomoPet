@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import { codedError, dataPath, failureOf, isPlainObject } from './store.js';
 import { DEFAULTS } from './config.js';
-import { assistedMods, createOsuTracker, isSilverRank, normalizeSnapshot, progressOf, rankLabel } from './events.js';
+import { assistedMods, createOsuTracker, normalizeSnapshot, progressOf, rankLabel } from './events.js';
 import { momentOf, playingAfter } from './moments.js';
 import { mouthTrackFromText, mouthTrackFromWav } from './speakable.js';
 import { createHeadsUp } from './heads-up.js';
@@ -69,14 +69,10 @@ const rulersOf = (rulers) => (isPlainObject(rulers) ? { ...DEFAULTS.rulers, ...r
 
 const dayKey = (now) => new Date(now).toLocaleDateString('sv-SE');
 const percent = (value) => (value === null || value === undefined ? '' : `${Math.round(value * 100)}%`);
-/** 结算的评级：tosu 的代号（X / XH / SH）翻成 SS / S，银色的说明是同一档（2026-11-30）。 */
-const rankText = (code) => {
-  const label = rankLabel(code);
-  if (!label) return '?';
-  return isSilverRank(code) ? `${label}（银色的 ${label}：开了 HD / FL 才显示成银色，和 ${label} 同一档）` : label;
-};
-/** 评级排第几（SS 是 0，认不出的排最后），挑一场里打得最好的一把用。 */
-const rankOrder = (code) => { const i = ['SS', 'S', 'A', 'B', 'C', 'D'].indexOf(rankLabel(code)); return i < 0 ? 6 : i; };
+/** 评级的叫法：tosu 的代号（X / XH / SH）翻成 SS / 银SS / 银S，不带长解释（2026-11-30 用户；同一档的说明在提示词规则里）。 */
+const rankText = (code) => rankLabel(code) || '?';
+/** 评级排第几（SS 是 0，银的和不银的同一档，认不出的排最后），挑一场里打得最好的一把用。 */
+const rankOrder = (code) => { const i = ['SS', 'S', 'A', 'B', 'C', 'D'].indexOf(rankLabel(code).replace('银', '')); return i < 0 ? 6 : i; };
 /**
  * 「哪张图、多难」。tosu 给的星数是**算上当前 mod 之后**的（开 DT 的 7.12 星，不开可能只有 5 星多）。
  * 用户说过：「我开完 dt 才 7.12 星，她以为我拿 7.12 星开 dt」——所以有 mod 时要写成「开了 DT，算上 mod 是 7.12 星」。
@@ -575,7 +571,7 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
         : resting
         ? '- 可以报一两个数（比如出了多少个 100、现在准确率），再带一句你的看法；不要把所有数都念一遍。'
         : '- 不要念数据流水账（不要把准确率、连击数一个个报一遍），最多提一个数。',
-      '- 不懂的术语别硬用。知道这些就够了：miss 是没点到；连击断了很可惜；全连（FC）是从头到尾连击没断过（没有 miss、没有滑条断），很厉害，漏接几个滑条尾、最大连击比满的少一点也算全连；miss 0 不等于全连（滑条断不算 miss，但会断连）；算不算全连、全连还在不在，给你的话里写了，照着说；评级从高到低是 SS、S、A、B、C、D（银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档，不是另一档评级）：SS 只有 100% 准确率才有（一个 100、50、miss 都没有），出过一个 100 / 50 / miss 这一把就不可能 SS 了，别说「稳住就能 SS」「差一点 SS」；有 miss 就拿不到 S 和 SS，最高 A；S 要没有 miss 而且很准（stable 是 300 占九成以上、50 不超过 1%，lazer 是准确率 95% 以上），0 miss 不等于 S，别打包票说能拿 S；99% 准确率已经很准，但离 SS 不是差一点；打的过程中给你的话里写了这一把还能不能 SS，照着说；星数越高越难，这里给你的星数都是算上 mod 之后的（开了 DT 之类会变难，星数已经包含了；HD 基本不改星数，HT 是降难度的）；BPM 是谱面的节拍快慢（不等于连着点的速度，跳一般是半拍一下），AR 是圈出现得多快，CS 是圈的大小，快慢已经替你判断好了，照着说，别自己换算；100 和 50 是点到了但不够准，会掉准确率；pp 是这一把的表现分，越高越好，打的过程中给的 pp 只算到现在打过的部分、打完会更高，别说「这把才 X pp」；mp 是多人房，几个人同时打同一张图；给你的名次只按分数排，房间也可能按准确率或连击定输赢，别自己断定谁赢了；组队赛里队友不是对手；RX（Relax，自动点、只管瞄）和 AP（Autopilot，自动瞄、只管点）是辅助 mod，不上榜、没有 pp，开了它们的星数、pp、全连别当真本事夸，也别和正常打的比。SD / PF 是一失误就直接判失败的 mod，开着它们失败别说「没血了」。',
+      '- 不懂的术语别硬用。知道这些就够了：miss 是没点到；连击断了很可惜；全连（FC）是从头到尾连击没断过（没有 miss、没有滑条断），很厉害，漏接几个滑条尾、最大连击比满的少一点也算全连；miss 0 不等于全连（滑条断不算 miss，但会断连）；算不算全连、全连还在不在，给你的话里写了，照着说；评级从高到低是 SS、S、A、B、C、D（银S / 银SS 就是开了 HD 或 FL 拿的 S / SS，和 S / SS 同一档）：SS 只有 100% 准确率才有（一个 100、50、miss 都没有），出过一个 100 / 50 / miss 这一把就不可能 SS 了，别说「稳住就能 SS」「差一点 SS」；有 miss 就拿不到 S 和 SS，最高 A；S 要没有 miss 而且很准（stable 是 300 占九成以上、50 不超过 1%，lazer 是准确率 95% 以上），0 miss 不等于 S，别打包票说能拿 S；99% 准确率已经很准，但离 SS 不是差一点；打的过程中给你的话里写了这一把还能不能 SS，照着说；星数越高越难，这里给你的星数都是算上 mod 之后的（开了 DT 之类会变难，星数已经包含了；HD 基本不改星数，HT 是降难度的）；BPM 是谱面的节拍快慢（不等于连着点的速度，跳一般是半拍一下），AR 是圈出现得多快，CS 是圈的大小，快慢已经替你判断好了，照着说，别自己换算；100 和 50 是点到了但不够准，会掉准确率；pp 是这一把的表现分，越高越好，打的过程中给的 pp 只算到现在打过的部分、打完会更高，别说「这把才 X pp」；mp 是多人房，几个人同时打同一张图；给你的名次只按分数排，房间也可能按准确率或连击定输赢，别自己断定谁赢了；组队赛里队友不是对手；RX（Relax，自动点、只管瞄）和 AP（Autopilot，自动瞄、只管点）是辅助 mod，不上榜、没有 pp，开了它们的星数、pp、全连别当真本事夸，也别和正常打的比。SD / PF 是一失误就直接判失败的 mod，开着它们失败别说「没血了」。',
       // 2026-11-20 用户纠正：「EZ mod 是增加难度的不是降低难度的，ar10 以下 ar 越低谱面越难，ar10 以上才是越高越难」。
       `- 关于难度别想当然：AR 不是越低越简单——AR ${AR_PIVOT} 以下是越低越难（圈在屏幕上留得久、挤在一起，更难读），AR ${AR_PIVOT} 以上才是越高越难。EZ 这个 mod 名字叫「简单」，实际是增加难度的（它把 AR 压低，更难读）：开了 EZ 别说成「降难度」「变简单了」，EZ 会把星数算低，别拿星数说它简单。`,
       // 2026-11-19 真机：5.91 星被写成「五倍九硬开 DT」——模型自己把数字改写成汉字写歪了。念出来时会把数字转成读音，这里不用它管。

@@ -35,12 +35,12 @@ const event = (kind, extra = {}) => ({
   const finish = watch.describeEvent(event('finish', { rank: 'A', pp: 151, progress: 1 }));
   for (const wanted of ['他打完了《SONG_TITLE》 [Insane]', '开了 HD，4.83 星', '评级 A', '97.42%', '486 / 800', 'miss 2 个', '151pp']) assert.ok(finish.includes(wanted), `缺「${wanted}」：${finish}`);
   assert.ok(watch.describeEvent(event('finish', { fullCombo: true })).includes('全连'));
-  // 评级是 tosu 的代号（X / XH / SH）：翻成 SS / S，银色的说明同一档（2026-11-30，真机 plays.json 里有一把 SH）
+  // 评级是 tosu 的代号（X / XH / SH）：翻成 SS / 银SS / 银S，不带长解释（2026-11-30 用户，真机 plays.json 里有一把 SH）
   {
     const rankOf = (rank) => watch.describeEvent(event('finish', { rank, progress: 1 }));
     assert.ok(rankOf('X').includes('评级 SS，'), rankOf('X'));
-    assert.ok(rankOf('XH').includes('评级 SS（银色的 SS：开了 HD / FL 才显示成银色，和 SS 同一档）'), rankOf('XH'));
-    assert.ok(rankOf('SH').includes('评级 S（银色的 S') && !/评级 SH|评级 X/.test(rankOf('SH')), rankOf('SH'));
+    assert.ok(rankOf('XH').includes('评级 银SS，') && !rankOf('XH').includes('银色'), rankOf('XH'));
+    assert.ok(rankOf('SH').includes('评级 银S，') && !/评级 SH|评级 X/.test(rankOf('SH')), rankOf('SH'));
     assert.ok(rankOf('A').includes('评级 A，') && rankOf('').includes('评级 ?'), rankOf('A'));
   }
   assert.ok(watch.describeEvent(event('combo-break', { lostCombo: 312 })).includes('312 连断了（打到 50%）'));
@@ -515,7 +515,7 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   // 提示词里有现在的时间，记忆标上「昨天」这种（代码算好），不是光一个日期（2026-11-30）
   assert.ok(/现在是 2026-11-19 \d\d:\d\d。/.test(prompt.system) && prompt.system.includes('- 昨天 ') && prompt.system.includes('不是现在这一场'), prompt.system.slice(0, 400));
   assert.ok(prompt.system.includes('SS 只有 100% 准确率才有') && prompt.system.includes('别说「稳住就能 SS」') && prompt.system.includes('有 miss 就拿不到 S 和 SS'), '2026-11-30：SS 要 100% 准确率（她说过「99acc 稳住就能SS了」）');
-  assert.ok(prompt.system.includes('银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档'), '银色评级不是另一档');
+  assert.ok(prompt.system.includes('银S / 银SS 就是开了 HD 或 FL 拿的 S / SS，和 S / SS 同一档') && !prompt.system.includes('银色的'), '银色评级不是另一档');
   assert.ok(prompt.system.includes('全连（FC）是从头到尾连击没断过') && prompt.system.includes('漏接几个滑条尾') && prompt.system.includes('miss 0 不等于全连') && !prompt.system.includes('一个都没漏'), '全连的说法（2026-11-30 用户定的）');
   assert.ok(prompt.system.includes('S 要没有 miss 而且很准（stable 是 300 占九成以上、50 不超过 1%，lazer 是准确率 95% 以上）') && prompt.system.includes('0 miss 不等于 S'), 'S 的条件（2026-11-30）');
   assert.ok(prompt.system.includes('打的过程中给的 pp 只算到现在打过的部分、打完会更高'), '打到一半的 pp 不是最终 pp');
@@ -946,12 +946,12 @@ async function summaryOf(plays) {
   return h.calls.remember[0]?.text ?? '';
 }
 {
-  // 小结里的评级翻成 SS / S，不留 SH / XH；没 miss 但连击断了不能只写「miss 0 个」（2026-11-30，真 plays.json 里 Heartbit 那把）
+  // 小结里的评级翻成 SS / 银SS / 银S，不留 SH / XH；没 miss 但连击断了不能只写「miss 0 个」（2026-11-30，真 plays.json 里 Heartbit 那把）
   const silver = await summaryOf([{ rank: 'SH', miss: 0, fullCombo: false, sliderBreaks: 2, peakCombo: 700 }]);
-  assert.ok(silver.includes('：S，') && !/SH|XH/.test(silver), silver);
+  assert.ok(silver.includes('：银S，') && !/SH|XH/.test(silver), silver);
   assert.ok(silver.includes('没有 miss，但滑条断了 2 次，不是全连') && !silver.includes('miss 0 个'), silver);
   const ss = await summaryOf([{ rank: 'XH', miss: 0, fullCombo: true, peakCombo: 800 }]);
-  assert.ok(ss.includes('：SS，') && ss.includes('，全连。'), ss);
+  assert.ok(ss.includes('：银SS，') && ss.includes('，全连。'), ss);
   // 漏了滑条尾、连击没断：也是全连（用户：不是只有满连击才算）
   const tails = await summaryOf([{ rank: 'S', miss: 0, fullCombo: true, peakCombo: 790 }]);
   assert.ok(tails.includes('全连（漏了几个滑条尾，也算全连）'), tails);
@@ -968,7 +968,7 @@ async function summaryOf(plays) {
     { kind: 'fail', map: map('NEAR', 6.62), mods: '', miss: 17, progress: 0.98 },
   ]);
   assert.ok(text.includes('打完 4 把，失败 1 把。'), text);
-  assert.ok(text.includes('打得最好的一把（pp 最高）是《HEARTBIT》 [V]（开了 HD，5.8 星）：S，准确率 98.28%，全连，211pp。'), text);
+  assert.ok(text.includes('打得最好的一把（pp 最高）是《HEARTBIT》 [V]（开了 HD，5.8 星）：银S，准确率 98.28%，全连，211pp。'), text);
   assert.ok(text.includes('星数最高的一把是《REMAKE》 [V]（开了 DT，算上 mod 是 8.04 星）：B，miss 24 个。'), text);
   assert.ok(text.includes('还全连了《EASY_FC》 [V]。') && text.includes('《NEAR》 [V]打到 98% 失败了，差一点打完。'), text);
   assert.ok(!text.includes('GARAKUTA') && text.length < 300, text);

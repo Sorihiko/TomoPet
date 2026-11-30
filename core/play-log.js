@@ -12,6 +12,8 @@
  * 读不到的项不写（tosu 版本不同，有些字段可能没有）。都是一行，方便按时间看、按「说了 / 没说」搜。
  */
 
+import { rankLabel } from './events.js';
+
 const isNum = (value) => typeof value === 'number' && Number.isFinite(value);
 
 /** 毫秒 → 「1:42」（谱面里的位置，不随 DT / HT 变）。 */
@@ -97,7 +99,8 @@ export function detailOf(event = {}) {
     case 'rank-down': return `多人房第 ${event.from ?? '?'} → 第 ${event.to ?? '?'}${event.players ? `（${event.players} 人）` : ''}`;
     case 'finish': {
       const place = event.place?.rank ? `多人房第 ${event.place.rank} / ${event.place.players}` : '';
-      return [`打完${event.rank ? `，评级 ${event.rank}` : ''}`, event.fullCombo && 'FC', place].filter(Boolean).join('，');
+      // 评级写 SS / 银SS / 银S，不写 X / XH / SH（2026-11-30 用户）；认不出的照原样
+      return [`打完${event.rank ? `，评级 ${rankLabel(event.rank) || event.rank}` : ''}`, event.fullCombo && 'FC', place].filter(Boolean).join('，');
     }
     case 'fail': return `失败${pct(event.progress) ? `，打到 ${pct(event.progress)}` : ''}`;
     case 'quit': return `退出${pct(event.progress) ? `，打到 ${pct(event.progress)}` : ''}`;

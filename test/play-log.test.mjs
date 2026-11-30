@@ -35,6 +35,8 @@ assert.equal(detailOf({ kind: 'combo', mark: 500 }), '过了 500 combo');
 assert.equal(detailOf({ kind: 'acc-drop', seconds: 8, new100: 5, new50: 1, accFrom: 98.2, acc: 96.4 }), '8 秒里多了 5 个 100、1 个 50，准度 98.20% → 96.40%');
 assert.equal(detailOf({ kind: 'rank-down', from: 1, to: 2, players: 4, names: ['SOMEONE'] }), '多人房第 1 → 第 2（4 人）');
 assert.equal(detailOf({ kind: 'finish', rank: 'S', fullCombo: true, place: { rank: 1, players: 4 } }), '打完，评级 S，FC，多人房第 1 / 4');
+// 评级写 SS / 银SS / 银S，不写 tosu 的代号（2026-11-30 用户）
+assert.deepEqual(['X', 'XH', 'SH', 'A'].map((rank) => detailOf({ kind: 'finish', rank })), ['打完，评级 SS', '打完，评级 银SS', '打完，评级 银S', '打完，评级 A']);
 assert.equal(detailOf({ kind: 'fail', progress: 0.42 }), '失败，打到 42%');
 assert.equal(detailOf({ kind: 'quit' }), '退出');
 assert.equal(detailOf({ kind: 'retry', retries: 1 }), '第 1 次重开');
