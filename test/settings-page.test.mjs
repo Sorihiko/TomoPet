@@ -168,4 +168,42 @@ const el = new Function('document', `${pick('el')}\nreturn el;`)(fakeDocument);
   assert.equal(ul.children.length, 0, '没有了就清空');
 }
 
+// Breeze 音色下拉框：「— 选一个音色 —」选不了（选它会把音色存成空的）；存着的不在列表里时显示它，不是一片空白
+{
+  class FakeSelect extends FakeNode {
+    constructor() { super('select'); this.selectedIndex = -1; this.type = 'select-one'; }
+    get options() { return this.children; }
+    set textContent(text) { if (this.children) this.replaceChildren(); }
+    get textContent() { return ''; }
+    get value() { return this.selectedIndex >= 0 ? this.children[this.selectedIndex].value : ''; }
+    set value(v) { this.selectedIndex = this.children.findIndex((option) => option.value === v); }
+    append(...nodes) { super.append(...nodes); if (this.selectedIndex < 0 && this.children.some((o) => !o.disabled)) this.selectedIndex = this.children.findIndex((o) => !o.disabled); }
+  }
+  const voices = [{ id: 'voc_a', name: '小A', gender: 'female', tone: ['甜'] }, { id: 'voc_b', name: '小B', gender: 'male', tone: [] }];
+  const fill = (saved) => {
+    const select = new FakeSelect();
+    select.dataset.cfg = 'tts.breezeVoice';
+    const latest = { config: { tts: { breezeVoice: saved } } };
+    new Function('$', 'latest', 'document', `${pick('fillBreezeVoices')}\nreturn fillBreezeVoices;`)(() => select, latest, fakeDocument)(voices);
+    return { select, latest };
+  };
+  const { select, latest } = fill('voc_abc123');
+  assert.equal(select.options[0].value, '');
+  assert.equal(select.options[0].disabled, true, '标题选不了，不会存成空的');
+  assert.equal(select.selectedIndex, 0, '手填的音色不在列表里：显示标题');
+  assert.equal(fill('voc_b').select.value, 'voc_b', '在列表里：选着它');
+  // 之后刷新：设置里的音色换成了列表里没有的，下拉框回到标题，不再亮着上一个
+  select.value = 'voc_a';
+  latest.config.tts.breezeVoice = 'voc_zzz';
+  latest.config.persona = { ownerPronoun: '他' };
+  const fillInputs = new Function('$$', 'latest', 'document', 'getPath', 'syncPronoun', `${pick('fillInputs')}\nreturn fillInputs;`)(
+    (selector) => (selector === '[data-cfg]' ? [select] : []), latest, { activeElement: null },
+    (object, dotted) => dotted.split('.').reduce((value, key) => (value == null ? undefined : value[key]), object), () => {});
+  fillInputs();
+  assert.equal(select.selectedIndex, 0, '刷新后回到标题');
+  latest.config.tts.breezeVoice = 'voc_b';
+  fillInputs();
+  assert.equal(select.value, 'voc_b');
+}
+
 console.log('settings-page: ok');

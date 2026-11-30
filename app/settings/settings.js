@@ -61,7 +61,10 @@
       const value = getPath(config, input.dataset.cfg);
       if (input.type === 'checkbox') input.checked = value === true;
       else if (input.type === 'radio') input.checked = input.value === value;
-      else if (input.tagName === 'SELECT') { if ([...input.options].some((option) => option.value === String(value))) input.value = String(value); }
+      else if (input.tagName === 'SELECT') {
+        if ([...input.options].some((option) => option.value === String(value))) input.value = String(value);
+        else if (input.options.length && input.options[0].value === '') input.selectedIndex = 0; // 音色列表：存着的不在里面，回到标题，别还亮着上一个
+      }
       else input.value = value ?? '';
     }
     syncPronoun(config.persona.ownerPronoun);
@@ -371,6 +374,8 @@
     const head = document.createElement('option');
     head.value = '';
     head.textContent = '— 选一个音色 —';
+    // 只是个标题，选不了（2026-11-30：选它会把 tts.breezeVoice 存成空的，手填的音色 ID 就没了）
+    head.disabled = true;
     select.append(head);
     for (const v of voices) {
       const option = document.createElement('option');
@@ -381,6 +386,7 @@
     }
     select.hidden = false;
     select.value = latest.config.tts.breezeVoice || '';
+    if (select.selectedIndex < 0) select.selectedIndex = 0; // 存着的音色不在列表里（手填的）：显示标题，不是一片空白
   }
 
   /** 玩家标签（osu! 官网）：上一张图查到了什么；没填 / 没有 / 出错说清楚。 */
