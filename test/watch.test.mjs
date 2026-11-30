@@ -524,17 +524,19 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   assert.ok(prompt.system.includes('不超过 40 个字') && prompt.system.includes('不要念数据流水账'));
   // 提示词里有现在的时间，记忆标上「昨天」这种（代码算好），不是光一个日期（2026-11-30）
   assert.ok(/现在是 2026-11-19 \d\d:\d\d。/.test(prompt.system) && prompt.system.includes('- 昨天 ') && prompt.system.includes('不是现在这一场'), prompt.system.slice(0, 400));
-  assert.ok(prompt.system.includes('SS 只有 100% 准确率才有') && prompt.system.includes('别说「稳住就能 SS」') && prompt.system.includes('有 miss 就拿不到 S 和 SS'), '2026-11-30：SS 要 100% 准确率（她说过「99acc 稳住就能SS了」）');
+  assert.ok(prompt.system.includes('SS 要 100% 准确率') && prompt.system.includes('别说「稳住就能 SS」') && prompt.system.includes('有 miss 最高 A'), '2026-11-30：SS 要 100% 准确率（她说过「99acc 稳住就能SS了」）');
   assert.ok(prompt.system.includes('银S / 银SS 就是开了 HD 或 FL 拿的 S / SS，和 S / SS 同一档') && !prompt.system.includes('银色的'), '银色评级不是另一档');
   assert.ok(prompt.system.includes('全连（FC）是从头到尾连击没断过') && prompt.system.includes('漏接几个滑条尾') && prompt.system.includes('miss 0 不等于全连') && !prompt.system.includes('一个都没漏'), '全连的说法（2026-11-30 用户定的）');
   assert.ok(prompt.system.includes('S 要没有 miss、300 占九成以上、50 不超过 1%') && prompt.system.includes('0 miss 不等于 S'), 'S 的条件（2026-11-30）');
-  assert.ok(prompt.system.includes('评级看的是 300 占的比例，不是准确率，别从准确率推评级') && prompt.system.includes('打的过程中给你的「按现在的判定是 X」照着说'), '评级的规则（2026-11-30 用户）');
-  assert.ok(prompt.system.includes('打的过程中给的 pp 只算到现在打过的部分、打完会更高'), '打到一半的 pp 不是最终 pp');
-  assert.ok(prompt.system.includes('BPM 是谱面的节拍快慢（不等于连着点的速度'), 'BPM 不等于连点速度');
-  assert.ok(prompt.system.includes('SD / PF 是一失误就直接判失败的 mod'), 'SD / PF');
-  assert.ok(prompt.system.includes('HD 基本不改星数，HT 是降难度的'), 'HD / HT');
-  assert.ok(prompt.system.includes('给你的名次只按分数排') && prompt.system.includes('组队赛里队友不是对手'), '多人房');
-  assert.ok(prompt.system.includes('RX（Relax，自动点、只管瞄）') && prompt.system.includes('别当真本事夸'), 'RX / AP 的规则');
+  assert.ok(prompt.system.includes('评级看的是 300 占的比例，不是准确率，别从准确率推评级') && prompt.system.includes('打的过程中给你的「按现在的判定是 X」、能不能 SS、全连还在不在，照着说'), '评级的规则（2026-11-30 用户）');
+  assert.ok(prompt.system.includes('BPM 是谱面的节拍快慢，不等于连着点的速度'), 'BPM 不等于连点速度');
+  assert.ok(prompt.system.includes('名次只按分数算，别自己断定谁赢了'), '多人房');
+  // 每次都发的术语那一行只留通用的规矩（2026-11-30 复核：涨到了 888 个字）；RX / AP、SD / PF、组队赛、打到一半的 pp、HD / HT 由事件那句话自己说
+  {
+    const glossary = prompt.system.split('\n').find((line) => line.startsWith('- 不懂的术语别硬用'));
+    assert.ok(glossary && Array.from(glossary).length < 520, `${glossary?.length}：${glossary}`);
+    for (const gone of ['RX', 'SD / PF', '组队赛', '打完会更高', 'HT 是降难度']) assert.ok(!glossary.includes(gone), gone);
+  }
   assert.ok(prompt.system.includes('照上面给的阿拉伯数字写') && prompt.system.includes('不要改写成汉字'), '真机：5.91 星被模型写成「五倍九」');
   assert.ok(prompt.system.includes('AR 10 以下是越低越难') && prompt.system.includes('AR 10 以上才是越高越难') && prompt.system.includes('EZ 这个 mod 名字叫「简单」，实际是增加难度的') && prompt.system.includes('别说成「降难度」') && prompt.system.includes('别拿星数说它简单'), '2026-11-20 用户纠正：EZ 是加难度的；AR 10 以下越低越难');
   assert.ok(prompt.user.includes('打完了《SONG_TITLE》') && prompt.user.includes('评级 A') && prompt.user.endsWith('对他说一句。'));
