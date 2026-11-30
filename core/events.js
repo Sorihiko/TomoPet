@@ -457,7 +457,7 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
         const missed = play.miss > run.miss;
         const slid = play.sliderBreaks > run.sliderBreaks;
         const broke = play.combo < lost && (missed || slid || play.combo === 0);
-        // 这一把到现在为止一个都没漏过：这一断，全连（FC）就没了。不管断在多长的连击上都值得说一句。
+        // 这一把到现在为止连击没断过（没有 miss、没有滑条断，漏滑条尾不算断）：这一断，全连（FC）就没了。不管断在多长的连击上都值得说一句。
         const fcLost = broke && fcAliveOf(run);
         const crossed = COMBO_MARKS.filter((mark) => lost < mark && play.combo >= mark && !run.marks.has(mark));
         absorb(snapshot);
