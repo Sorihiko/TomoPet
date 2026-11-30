@@ -305,11 +305,19 @@ export function describeEvent(event, { pronoun = '他', rulers, mapInfo = null }
  */
 const COMBO_UNIT_AFTER = /^\s*(?:连|combo|x|个|次|下|分|pp|%|％|星|bpm|miss|点)/i;
 const COMBO_WORD_BEFORE = /(?:连击|连|combo)\s*$/i;
+/**
+ * 50 / 100 / 300 也是判定（2026-11-30 复核：100 连击那一句里「一个100都没有」被改成「一个100 combo 都没有」）。
+ * 这三个数前面是「个 / 出 / 没 / 吃 / 全是……」、后面是「都 / 也 / 、 / 和……」时当判定，不加单位。
+ */
+const JUDGEMENTS = new Set([50, 100, 300]);
+const JUDGEMENT_BEFORE = /(?:个|出|出了|出过|没|没有|吃|吃了|全是|都是|全|零|几)\s*$/;
+const JUDGEMENT_AFTER = /^\s*(?:都|也|、|和|跟|或)/;
 export function unitizeCombo(line, event) {
   const n = event?.kind === 'combo-break' ? event.lostCombo : event?.kind === 'combo' ? event.mark : null;
   if (!Number.isInteger(n) || n <= 0 || typeof line !== 'string') return line;
   return line.replace(new RegExp(`(?<![\\d.．])${n}(?![\\d.．])`, 'g'), (num, offset, str) => {
     if (COMBO_UNIT_AFTER.test(str.slice(offset + num.length)) || COMBO_WORD_BEFORE.test(str.slice(Math.max(0, offset - 6), offset))) return num;
+    if (JUDGEMENTS.has(n) && (JUDGEMENT_BEFORE.test(str.slice(Math.max(0, offset - 3), offset)) || JUDGEMENT_AFTER.test(str.slice(offset + num.length)))) return num;
     const next = str.charAt(offset + num.length);
     // 后面紧跟着字（「998断了」）就空一格；后面是空格、标点或结尾就不加。
     return /[\p{L}\p{N}]/u.test(next) ? `${num} combo ` : `${num} combo`;
@@ -487,7 +495,7 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
       // 2026-11-19 真机：5.91 星被写成「五倍九硬开 DT」——模型自己把数字改写成汉字写歪了。念出来时会把数字转成读音，这里不用它管。
       '- 提到数字时照上面给的阿拉伯数字写（比如 5.91 星、240 BPM、98.2%），不要改写成汉字，也不要自己换算。',
       // 2026-11-20 真机：气泡里是「啊 998 断了」，用户：「应该是 998 combo 断了，不是九九八断了」——字数紧时模型把单位省了。
-      '- 数字后面一定带上它是什么（998 combo、6 个 miss、5.91 星、300pp），不要光说一个数：「998 断了」听的人不知道是什么断了，要说「998 combo 断了」。',
+      '- 数字后面一定带上它是什么（998 combo、6 个 miss、5.91 星、300pp；单说 100、50、300 是判定），不要光说一个数：「998 断了」听的人不知道是什么断了，要说「998 combo 断了」。',
       '- 不要写动作、旁白、括号、表情符号以外的修饰；不要加引号；不要以自己的名字开头。',
       `- 绝不要提 AI / 模型 / 提示词 / 数据 / 工具 / 读内存；你就是在看${p}的屏幕。`,
       ...(recentLines.length ? ['', '你这一场已经说过这些了，别重复同样的话：', ...recentLines.slice(-4).map((line) => `- ${line}`)] : []),

@@ -54,6 +54,15 @@ const event = (kind, extra = {}) => ({
     ];
     for (const [input, out] of cases) assert.equal(watch.unitizeCombo(input, cb), out, input);
     assert.equal(watch.unitizeCombo('刚过 500 稳住', { kind: 'combo', mark: 500 }), '刚过 500 combo 稳住');
+    // 50 / 100 / 300 也是判定：当判定用的不加单位（2026-11-30 复核：「一个100都没有」被改成「一个100 combo 都没有」）
+    const c100 = { kind: 'combo', mark: 100 };
+    const judged = [
+      ['过100了，一个100都没有！', '过100 combo 了，一个100都没有！'], ['还是满准，100都没出', '还是满准，100都没出'], ['100连了，一个100都没出', '100连了，一个100都没出'],
+      ['连击过100，0个100', '连击过100 combo，0个100'], ['100了还没出100', '100 combo 了还没出100'], ['100和50都没有', '100和50都没有'], ['刚过 100 稳住', '刚过 100 combo 稳住'],
+    ];
+    for (const [input, out] of judged) assert.equal(watch.unitizeCombo(input, c100), out, input);
+    assert.equal(watch.unitizeCombo('过300了，还全是300！', { kind: 'combo', mark: 300 }), '过300 combo 了，还全是300！');
+    assert.equal(watch.unitizeCombo('出了几个50', { kind: 'combo-break', lostCombo: 50 }), '出了几个50');
     assert.equal(watch.unitizeCombo('998 断了', { kind: 'finish' }), '998 断了', '别的时刻不动');
     assert.equal(watch.unitizeCombo('998 断了', { kind: 'combo-break', lostCombo: null }), '998 断了');
   }
