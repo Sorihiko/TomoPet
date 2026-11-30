@@ -137,8 +137,22 @@ function csFeel(cs) {
   if (cs <= 3) return '圈很大';
   return '';
 }
-/** 「BPM 225（算上 DT），很快…；AR 10.3（不开 mod 是 9），偏快；CS 4」——读不到的项不写。 */
-export function mapDetail(map = {}, mods = '', rulers) {
+/**
+ * 「BPM 225（算上 DT），很快…；AR 10.3（不开 mod 是 9），偏快；CS 4」——读不到的项不写。
+ * streamTapBpm：谱面里最快的串按 1/4 拍连点是多少 BPM（core/patterns.js；还没分析完是 null）。
+ * 2026-11-30：「240 左右就点不动」说的是串（连着点），不是谱面 BPM——开 DT 的跳图 BPM 过了 240，半拍一下根本不用连点。
+ * 所以「很快 / 偏快」照旧按谱面 BPM 叫，「点不动」那句只跟着够快的串说；不知道有没有串时写明是说串。
+ */
+function tapNote(bpm, r, streamTapBpm) {
+  const note = r.bpmVeryFastNote;
+  if (!note) return '';
+  if (typeof streamTapBpm === 'number') {
+    if (streamTapBpm >= r.bpmVeryFast) return `；最快的串连点到 ${streamTapBpm} BPM，${note}`;
+    return bpm >= r.bpmVeryFast ? '；不过图里没有这么快的串，不用一直连着点' : '';
+  }
+  return bpm >= r.bpmVeryFast ? `（这么快的串的话，${note}）` : '';
+}
+export function mapDetail(map = {}, mods = '', rulers, { streamTapBpm = null } = {}) {
   const parts = [];
   if (map.bpm > 0) {
     const notes = [
@@ -146,8 +160,10 @@ export function mapDetail(map = {}, mods = '', rulers) {
       map.bpmMin > 0 && map.bpmMax > 0 && map.bpmMax - map.bpmMin >= 5 ? `有变速，${map.bpmMin}–${map.bpmMax}` : '',
     ].filter(Boolean);
     // 开了 RX / AT 不用自己点：不带「点不动」那句（2026-11-30）
+    const r = rulersOf(rulers);
     const tapless = ['RX', 'AT', 'CN'].includes(assistedMods(mods));
-    parts.push(`BPM ${map.bpm}${notes.length ? `（${notes.join('，')}）` : ''}，${bpmFeel(map.bpm, tapless ? { ...rulersOf(rulers), bpmVeryFastNote: '' } : rulers)}`);
+    const feel = `${bpmFeel(map.bpm, { ...r, bpmVeryFastNote: '' })}${tapless ? '' : tapNote(map.bpm, r, streamTapBpm)}`;
+    parts.push(`BPM ${map.bpm}${notes.length ? `（${notes.join('，')}）` : ''}，${feel}`);
   }
   if (map.ar > 0) {
     const was = map.arOriginal > 0 && Math.abs(map.arOriginal - map.ar) >= 0.05 ? `（不开 mod 是 ${map.arOriginal}）` : '';
@@ -233,7 +249,7 @@ export function describeEvent(event, { pronoun = '他', rulers, mapInfo = null }
   const place = event.multi && event.place ? `这是多人房（mp），${p}排第 ${event.place.rank}（一共 ${event.place.players} 个人）。` : '';
   const who = Array.isArray(event.names) && event.names.length ? event.names.map((name) => `「${name}」`).join('、') : '';
   // 速度和圈的大小只在开局那一句带上（用户：「改成开局说吧」）。
-  const detail = event.kind === 'start' ? mapDetail(event.map, event.mods, rulers) : '';
+  const detail = event.kind === 'start' ? mapDetail(event.map, event.mods, rulers, { streamTapBpm: mapInfo?.streamTapBpm ?? null }) : '';
   // 打的过程中：还能不能 SS 直接告诉她（开局还没开始打、结束时有真的评级，不用）
   const ss = ['combo', 'combo-break', 'acc-drop', 'break', 'rank-up', 'rank-down'].includes(event.kind) ? ssChance(event) : '';
   // 全连还在不在（断连那一句自己说了断没断，不重复）
@@ -460,7 +476,7 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
         : resting
         ? '- 可以报一两个数（比如现在多少 pp、出了多少个 100），再带一句你的看法；不要把所有数都念一遍。'
         : '- 不要念数据流水账（不要把准确率、连击数一个个报一遍），最多提一个数。',
-      '- 不懂的术语别硬用。知道这些就够了：miss 是没点到；连击断了很可惜；全连（FC）是从头到尾连击没断过（没有 miss、没有滑条断），很厉害，漏接几个滑条尾、最大连击比满的少一点也算全连；miss 0 不等于全连（滑条断不算 miss，但会断连）；算不算全连、全连还在不在，给你的话里写了，照着说；评级从高到低是 SS、S、A、B、C、D（银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档，不是另一档评级）：SS 只有 100% 准确率才有（一个 100、50、miss 都没有），出过一个 100 / 50 / miss 这一把就不可能 SS 了，别说「稳住就能 SS」「差一点 SS」；有 miss 就拿不到 S 和 SS，最高 A；99% 准确率已经很准，但离 SS 不是差一点；打的过程中给你的话里写了这一把还能不能 SS，照着说；星数越高越难，这里给你的星数都是算上 mod 之后的（开了 DT 之类会变难，星数已经包含了）；BPM 是节奏快慢，AR 是圈出现得多快，CS 是圈的大小，快慢已经替你判断好了，照着说，别自己换算；100 和 50 是点到了但不够准，会掉准确率；pp 是这一把的表现分，越高越好；mp 是多人房，几个人同时打同一张图比分数；RX（Relax，自动点、只管瞄）和 AP（Autopilot，自动瞄、只管点）是辅助 mod，不上榜、没有 pp，开了它们的星数、pp、全连别当真本事夸，也别和正常打的比。',
+      '- 不懂的术语别硬用。知道这些就够了：miss 是没点到；连击断了很可惜；全连（FC）是从头到尾连击没断过（没有 miss、没有滑条断），很厉害，漏接几个滑条尾、最大连击比满的少一点也算全连；miss 0 不等于全连（滑条断不算 miss，但会断连）；算不算全连、全连还在不在，给你的话里写了，照着说；评级从高到低是 SS、S、A、B、C、D（银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档，不是另一档评级）：SS 只有 100% 准确率才有（一个 100、50、miss 都没有），出过一个 100 / 50 / miss 这一把就不可能 SS 了，别说「稳住就能 SS」「差一点 SS」；有 miss 就拿不到 S 和 SS，最高 A；99% 准确率已经很准，但离 SS 不是差一点；打的过程中给你的话里写了这一把还能不能 SS，照着说；星数越高越难，这里给你的星数都是算上 mod 之后的（开了 DT 之类会变难，星数已经包含了）；BPM 是谱面的节拍快慢（不等于连着点的速度，跳一般是半拍一下），AR 是圈出现得多快，CS 是圈的大小，快慢已经替你判断好了，照着说，别自己换算；100 和 50 是点到了但不够准，会掉准确率；pp 是这一把的表现分，越高越好；mp 是多人房，几个人同时打同一张图比分数；RX（Relax，自动点、只管瞄）和 AP（Autopilot，自动瞄、只管点）是辅助 mod，不上榜、没有 pp，开了它们的星数、pp、全连别当真本事夸，也别和正常打的比。',
       // 2026-11-20 用户纠正：「EZ mod 是增加难度的不是降低难度的，ar10 以下 ar 越低谱面越难，ar10 以上才是越高越难」。
       `- 关于难度别想当然：AR 不是越低越简单——AR ${AR_PIVOT} 以下是越低越难（圈在屏幕上留得久、挤在一起，更难读），AR ${AR_PIVOT} 以上才是越高越难。EZ 这个 mod 名字叫「简单」，实际是增加难度的（它把 AR 压低，更难读）：开了 EZ 别说成「降难度」「变简单了」，EZ 会把星数算低，别拿星数说它简单。`,
       // 2026-11-19 真机：5.91 星被写成「五倍九硬开 DT」——模型自己把数字改写成汉字写歪了。念出来时会把数字转成读音，这里不用它管。

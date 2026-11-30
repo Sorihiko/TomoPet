@@ -122,6 +122,10 @@ function mapText({ stream = true, jumps = true } = {}) {
 {
   const p = mapProfile(parseOsu(mapText()));
   assert.deepEqual([p.streams, p.longStreams, p.jumps], [1, 1, 1]);
+  // 最快的串按 1/4 拍连点算（180 BPM 的 1/4 拍串就是 180）；开 DT 乘 1.5；没有串是 0（2026-11-30：和「240 点不动」那把尺子比）
+  assert.ok(Math.abs(p.streamTapBpm - 180) <= 2, String(p.streamTapBpm)); // 谱面时间取整到毫秒，差一点
+  assert.ok(Math.abs(mapProfile(parseOsu(mapText()), { rate: 1.5 }).streamTapBpm - 270) <= 3);
+  assert.equal(mapProfile(parseOsu(mapText({ stream: false }))).streamTapBpm, 0);
   const text = profileText(p);
   assert.ok(text.includes('串 1 段') && text.includes('1 段长串') && text.includes('大跳 1 段'), text);
   assert.equal(profileText(mapProfile(parseOsu(mapText({ stream: false, jumps: false })))), '没有明显的长串和大跳');
@@ -271,6 +275,7 @@ function mapText({ stream = true, jumps = true } = {}) {
   const got = info.get({ key, rate: 1, cs: 4 });
   assert.deepEqual(got.tags, [{ name: 'skillset/jumps', count: 20 }]);
   assert.ok(got.profileText.includes('大跳 1 段'), got.profileText);
+  assert.ok(Math.abs(got.streamTapBpm - 180) <= 2, '最快的串一起给开局那句用');
   assert.ok(mapInfoText(got).startsWith('玩家在 osu! 官网给这张图打的标签（票多的在前）：跳图。从谱面看：'), mapInfoText(got));
   assert.equal(info.status().last.tags.length, 1);
   assert.equal(info.get({ key, rate: 1.5, cs: 4 }), null, '开了 DT 是另一份（谱面分析按倍速算）');

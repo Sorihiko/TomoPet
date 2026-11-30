@@ -662,12 +662,12 @@ export function overlapShare(objs, { radius = 36.5, windowMs = 450 } = {}) {
 /**
  * 「这是张什么图」，从谱面本身看（2026-11-21 用户要看玩家标签，又说「不是所有图都有」：没有标签时用这个，有的话两样都给模型）。
  * 整张图里所有像样的串（12 下以上）和大跳段，不像难段预告那样只挑最难的几段。
- * 返回 { streams, longStreams, deathStreams, shapes: { cut, spaced, stacked, jumpy }, jumps, streamShare, jumpShare, speedChanges,
+ * 返回 { streams, streamTapBpm, longStreams, deathStreams, shapes: { cut, spaced, stacked, jumpy }, jumps, streamShare, jumpShare, speedChanges,
  *        sliderSpeed: { sliders, changes, rate }, overlap }。
  * ar：算上 mod 之后的 AR（tosu 给的，真实时间）；不给就用谱面里写的。
  */
 export function mapProfile(parsed, { rate = 1, cs = null, ar = null } = {}) {
-  const empty = { streams: 0, longStreams: 0, deathStreams: 0, shapes: { cut: 0, spaced: 0, stacked: 0, jumpy: 0 }, jumps: 0, streamShare: 0, jumpShare: 0, speedChanges: 0, sliderSpeed: { sliders: 0, changes: 0, rate: 0 }, overlap: 0 };
+  const empty = { streams: 0, streamTapBpm: 0, longStreams: 0, deathStreams: 0, shapes: { cut: 0, spaced: 0, stacked: 0, jumpy: 0 }, jumps: 0, streamShare: 0, jumpShare: 0, speedChanges: 0, sliderSpeed: { sliders: 0, changes: 0, rate: 0 }, overlap: 0 };
   if (!parsed || !parsed.objects?.length) return empty;
   rate = num(rate, 1) > 0 ? num(rate, 1) : 1;
   const radius = Math.max(8, 54.4 - 4.48 * (Number.isFinite(Number(cs)) && cs !== null ? Number(cs) : parsed.cs));
@@ -681,6 +681,8 @@ export function mapProfile(parsed, { rate = 1, cs = null, ar = null } = {}) {
   for (const s of streams) if (s.sub in shapes) shapes[s.sub] += 1;
   return {
     streams: streams.length,
+    // 最快的那段串按 1/4 拍连点算是多少 BPM（真实时间，算上倍速）；没有串是 0。和「240 左右就点不动」那把尺子比（2026-11-30）
+    streamTapBpm: streams.length ? Math.round(Math.max(...streams.map((s) => s.tapBpm))) : 0,
     longStreams: streams.filter((s) => s.count >= 33).length,
     deathStreams: streams.filter((s) => s.count >= LONG_STREAM_COUNT || (s.end - s.start) / rate >= LONG_STREAM_MS).length,
     shapes,

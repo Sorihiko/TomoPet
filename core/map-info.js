@@ -101,7 +101,8 @@ export function createMapInfo({ config, osuApi = null, log = () => {}, deps = {}
   function get(map) {
     if (!map?.key) return null;
     const info = infos.get(keyOf(map));
-    return info ? { tags: info.tags || [], profileText: info.profileText } : null;
+    // streamTapBpm：最快的串多快（谱面还没分析完是 null），开局判断「点不动」那句带不带
+    return info ? { tags: info.tags || [], profileText: info.profileText, streamTapBpm: info.profile ? info.profile.streamTapBpm ?? 0 : null } : null;
   }
 
   /** 设置页：上一张图的情况。 */

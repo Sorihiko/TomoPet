@@ -152,7 +152,20 @@ const event = (kind, extra = {}) => ({
   assert.ok(!AR_SLOW.split('；')[1].includes('他') && !AR_FAST.includes('他'));
   assert.equal(watch.mapDetail({ bpm: 140, bpmMin: 140, bpmMax: 140, ar: 8.5, arOriginal: 8.5, cs: 4, csOriginal: 4, rate: 1 }, ''), `BPM 140，偏慢；AR 8.5，${AR_SLOW}；CS 4`);
   // 开了 DT：BPM 和 AR 已经是算上 mod 的，说明白；AR 带上原值。
-  assert.equal(watch.mapDetail({ bpm: 240, bpmMin: 240, bpmMax: 240, ar: 10.3, arOriginal: 9, cs: 4, csOriginal: 4, rate: 1.5 }, 'DT'), `BPM 240（算上 DT），很快，他自己说过 240 左右就点不动了；AR 10.3（不开 mod 是 9），${AR_FAST}；CS 4`);
+  // 谱面还没分析完（不知道有没有串）：「点不动」写明说的是串
+  assert.equal(watch.mapDetail({ bpm: 240, bpmMin: 240, bpmMax: 240, ar: 10.3, arOriginal: 9, cs: 4, csOriginal: 4, rate: 1.5 }, 'DT'), `BPM 240（算上 DT），很快（这么快的串的话，他自己说过 240 左右就点不动了）；AR 10.3（不开 mod 是 9），${AR_FAST}；CS 4`);
+  // 「240 左右就点不动」说的是串（1/4 拍连点），不是谱面 BPM（2026-11-30）：开 DT 的跳图 BPM 261，半拍一下不用连着点
+  {
+    const DT_JUMPS = { bpm: 261, bpmMin: 261, bpmMax: 261, rate: 1.5 };
+    const jumpy = watch.mapDetail(DT_JUMPS, 'DT', undefined, { streamTapBpm: 0 });
+    assert.equal(jumpy, 'BPM 261（算上 DT），很快；不过图里没有这么快的串，不用一直连着点');
+    assert.ok(!watch.mapDetail(DT_JUMPS, 'DT', undefined, { streamTapBpm: 200 }).includes('点不动'), '串只有 200：不说点不动');
+    assert.equal(watch.mapDetail(DT_JUMPS, 'DT', undefined, { streamTapBpm: 255 }), 'BPM 261（算上 DT），很快；最快的串连点到 255 BPM，他自己说过 240 左右就点不动了');
+    assert.ok(watch.mapDetail({ bpm: 190, rate: 1 }, '', undefined, { streamTapBpm: 250 }).includes('偏快') === false && watch.mapDetail({ bpm: 190, rate: 1 }, '', undefined, { streamTapBpm: 250 }).includes('最快的串连点到 250 BPM'), '谱面 BPM 不快但有很快的串（1/6、1/8 拍）也说');
+    assert.equal(watch.mapDetail({ bpm: 180, rate: 1 }, '', undefined, { streamTapBpm: 180 }), 'BPM 180，中等', '都不快：什么都不加');
+    const started = watch.describeEvent(event('start', { mods: 'DT', map: { title: 'ALIVE', version: 'Insane', stars: 7.74, ...DT_JUMPS } }), { mapInfo: { tags: [], profileText: '偏跳图', streamTapBpm: 0 } });
+    assert.ok(started.includes('不用一直连着点') && !started.includes('点不动'), started);
+  }
   // EZ 是增加难度的 mod，不是降低难度（2026-11-20 用户纠正）。开了 EZ 星数会变小、AR 会变低，模型最容易说反——所以图的描述里直接写明。
   assert.deepEqual(['EZ', 'HDEZ', 'EZDT', 'ez', 'HD,EZ', 'HD EZ'].map((m) => watch.hasMod(m, 'EZ')), [true, true, true, true, true, true]);
   assert.deepEqual(['', 'HD', 'HDDT', 'HR', null, undefined, 'NFSO'].map((m) => watch.hasMod(m, 'EZ')), [false, false, false, false, false, false, false]);
@@ -449,6 +462,7 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   assert.ok(prompt.system.includes('SS 只有 100% 准确率才有') && prompt.system.includes('别说「稳住就能 SS」') && prompt.system.includes('有 miss 就拿不到 S 和 SS'), '2026-11-30：SS 要 100% 准确率（她说过「99acc 稳住就能SS了」）');
   assert.ok(prompt.system.includes('银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档'), '银色评级不是另一档');
   assert.ok(prompt.system.includes('全连（FC）是从头到尾连击没断过') && prompt.system.includes('漏接几个滑条尾') && prompt.system.includes('miss 0 不等于全连') && !prompt.system.includes('一个都没漏'), '全连的说法（2026-11-30 用户定的）');
+  assert.ok(prompt.system.includes('BPM 是谱面的节拍快慢（不等于连着点的速度'), 'BPM 不等于连点速度');
   assert.ok(prompt.system.includes('RX（Relax，自动点、只管瞄）') && prompt.system.includes('别当真本事夸'), 'RX / AP 的规则');
   assert.ok(prompt.system.includes('照上面给的阿拉伯数字写') && prompt.system.includes('不要改写成汉字'), '真机：5.91 星被模型写成「五倍九」');
   assert.ok(prompt.system.includes('AR 10 以下是越低越难') && prompt.system.includes('AR 10 以上才是越高越难') && prompt.system.includes('EZ 这个 mod 名字叫「简单」，实际是增加难度的') && prompt.system.includes('别说成「降难度」') && prompt.system.includes('别拿星数说它简单'), '2026-11-20 用户纠正：EZ 是加难度的；AR 10 以下越低越难');
