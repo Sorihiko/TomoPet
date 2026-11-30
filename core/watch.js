@@ -498,17 +498,24 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
     const headOf = (play) => `${nameOf(play)}（${starsText(play.stars, play.mods) || '读不到难度'}${ezMark(play)}）`;
     // 2026-11-30：原来只记星数最高的一把，常常是一把挑战的 B，同一场里 98% 的那把反而没记。
     // 先记打得最好的（pp 高的优先，再看评级、准确率），星数最高的那把不是同一把才另记一句。
-    const best = [...passed].sort((a, b) => (b.pp || 0) - (a.pp || 0) || rankOrder(a.rank) - rankOrder(b.rank) || b.acc - a.acc)[0];
-    const top = [...passed].sort((a, b) => b.stars - a.stars || b.acc - a.acc)[0];
+    // RX / AP 这类辅助 mod 打完的不参加「打得最好 / 星数最高」（2026-11-30：真 summaries.json 里 RX 10.7 星成了星数最高），另起一句标明不算数。
+    const real = passed.filter((play) => !assistedMods(play.mods));
+    const assisted = passed.filter((play) => assistedMods(play.mods));
+    const best = [...real].sort((a, b) => (b.pp || 0) - (a.pp || 0) || rankOrder(a.rank) - rankOrder(b.rank) || b.acc - a.acc)[0];
+    const top = [...real].sort((a, b) => b.stars - a.stars || b.acc - a.acc)[0];
     if (best) parts.push(`${best === top ? '打得最好、也是星数最高的一把是' : `打得最好的一把${best.pp > 0 ? '（pp 最高）' : ''}是`}${headOf(best)}：${rankLabel(best.rank) || '?'}，准确率 ${best.acc}%，${playFc(best)}${best.pp > 0 ? `，${best.pp}pp` : ''}。`);
     if (top && top !== best) parts.push(`星数最高的一把是${headOf(top)}：${rankLabel(top.rank) || '?'}，${playFc(top)}。`);
-    const fcs = passed.filter((play) => play.fullCombo && play !== best && play !== top);
+    const fcs = real.filter((play) => play.fullCombo && play !== best && play !== top);
     if (fcs.length) parts.push(`还全连了${fcs.slice(0, 2).map(nameOf).join('、')}${fcs.length > 2 ? ` 等 ${fcs.length} 把` : ''}。`);
     // 开着 EZ 打完的另记一笔，免得因为星数低被上面那句盖掉。
-    const ez = passed.find((play) => play !== best && play !== top && hasMod(play.mods, 'EZ'));
+    const ez = real.find((play) => play !== best && play !== top && hasMod(play.mods, 'EZ'));
     if (ez) parts.push(`还开着 EZ 打完了${headOf(ez)}。`);
+    if (assisted.length) {
+      const codes = [...new Set(assisted.map((play) => assistedMods(play.mods)))].join(' / ');
+      parts.push(`${real.length ? '另外' : '只'}开着 ${codes} 打完了${nameOf(assisted[0])}${assisted.length > 1 ? ` 等 ${assisted.length} 把` : ''}（${codes} 是辅助 mod，星数和成绩都不算数）。`);
+    }
     // 差一点就打完的失败（九成以上）记一笔
-    const close = [...fails].sort((a, b) => (b.progress || 0) - (a.progress || 0))[0];
+    const close = [...fails].filter((play) => !assistedMods(play.mods)).sort((a, b) => (b.progress || 0) - (a.progress || 0))[0];
     if (close && close.progress >= 0.9) parts.push(`${nameOf(close)}打到 ${percent(close.progress)} 失败了，差一点打完。`);
     const stuck = [...plays].sort((a, b) => b.retries - a.retries)[0];
     if (stuck && stuck.retries >= 5) parts.push(`《${stuck.title}》重开了 ${stuck.retries} 次。`);

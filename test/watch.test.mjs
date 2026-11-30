@@ -970,6 +970,16 @@ async function summaryOf(plays) {
   assert.ok(text.includes('星数最高的一把是《REMAKE》 [V]（开了 DT，算上 mod 是 8.04 星）：B，miss 24 个。'), text);
   assert.ok(text.includes('还全连了《EASY_FC》 [V]。') && text.includes('《NEAR》 [V]打到 98% 失败了，差一点打完。'), text);
   assert.ok(!text.includes('GARAKUTA') && text.length < 300, text);
+  // RX / AP 打完的不当「打得最好 / 星数最高」，另起一句标明不算数（2026-11-30，真 summaries.json 里 RX 10.7 星成了星数最高）
+  const rx = await summaryOf([
+    { map: map('KATAGIRI', 10.7), mods: 'RX', rank: 'B', acc: 84.14, miss: 151, pp: 612 },
+    { map: map('AQUARION', 7.97), mods: 'HDRX', rank: 'S', acc: 99.07, miss: 0, pp: 480, fullCombo: true, peakCombo: 1000 },
+    { map: map('NORMAL', 6.1), mods: '', rank: 'A', acc: 96, miss: 3, pp: 150 },
+  ]);
+  assert.ok(rx.includes('打得最好、也是星数最高的一把是《NORMAL》'), rx);
+  assert.ok(rx.includes('另外开着 RX 打完了《KATAGIRI》 [V] 等 2 把（RX 是辅助 mod，星数和成绩都不算数）。') && !rx.includes('还全连了'), rx);
+  const onlyRx = await summaryOf([{ map: map('KATAGIRI', 10.7), mods: 'RX', rank: 'B', acc: 84.14, miss: 151, pp: 612 }]);
+  assert.ok(!onlyRx.includes('最高') && !onlyRx.includes('最好') && onlyRx.includes('只开着 RX 打完了《KATAGIRI》'), onlyRx);
 }
 
 // ── 4. 字幕 / 气泡 / 只念，和语音 ─────────────────────────────────────────────
