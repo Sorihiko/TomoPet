@@ -15,6 +15,31 @@ const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'osu-pet-package-'));
 const write = (root, rel, text = 'x') => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
 const expectCode = async (promise, code) => assert.rejects(promise, (error) => { assert.ok(error instanceof PackageError, String(error)); assert.equal(error.code, code); assert.ok(error.message && error.hint, `${code} 要带 error 和 hint`); return true; });
 
+// ── npm start 的 --if-missing：打进渲染层的 core/ 模块、锁文件变了也要重打（2026-11-30 复核发现原来只看 renderer/）──
+{
+  const { INPUTS_FILE, upToDate } = await import('../scripts/build-renderer.mjs');
+  const root = path.join(sandbox, 'renderer-fresh');
+  write(root, 'renderer/pet-entry.ts');
+  write(root, 'core/strain-curve.js');
+  write(root, 'package-lock.json', '{}');
+  write(root, 'dist/counter-renderer.js');
+  write(root, 'dist/pet-renderer.js');
+  const at = (rel, iso) => { const t = new Date(iso); fs.utimesSync(path.join(root, rel), t, t); };
+  for (const rel of ['renderer/pet-entry.ts', 'core/strain-curve.js', 'package-lock.json']) at(rel, '2026-11-01T00:00:00Z');
+  for (const rel of ['dist/counter-renderer.js', 'dist/pet-renderer.js']) at(rel, '2026-11-02T00:00:00Z');
+  assert.equal(upToDate({ root }), false, '没有输入清单（以前打的）：重打');
+  write(root, `dist/${INPUTS_FILE}`, JSON.stringify(['renderer/pet-entry.ts', 'core/strain-curve.js']));
+  assert.equal(upToDate({ root }), true, '都没变：跳过');
+  at('core/strain-curve.js', '2026-11-03T00:00:00Z');
+  assert.equal(upToDate({ root }), false, 'git pull 只改了 core/strain-curve.js：重打');
+  at('core/strain-curve.js', '2026-11-01T00:00:00Z');
+  at('package-lock.json', '2026-11-03T00:00:00Z');
+  assert.equal(upToDate({ root }), false, '依赖换了版本（锁文件变了）：重打');
+  at('package-lock.json', '2026-11-01T00:00:00Z');
+  fs.rmSync(path.join(root, 'core', 'strain-curve.js'));
+  assert.equal(upToDate({ root }), false, '清单里的文件没了：重打');
+}
+
 // ── 生产依赖：按 Node 找包的规则，带上依赖的依赖；嵌套的、带作用域的都认 ───────────
 {
   const root = path.join(sandbox, 'deps');
