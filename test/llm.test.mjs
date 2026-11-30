@@ -107,6 +107,31 @@ const response = (status, body) => ({ ok: status >= 200 && status < 300, status,
   await expectCode(llm.complete({ system: 's', user: 'u' }), 'llm.network');
 }
 
+// ── 不收 effort 的老模型（2026-11-30）：400 之后去掉 effort 再发一次，之后这个模型不再带 ──
+{
+  const cfg = { provider: 'anthropic', baseUrl: '', model: 'claude-haiku-4-5', apiKey: 'sk-ant-KEY' };
+  const sent = [];
+  const create = async (params) => {
+    sent.push(params);
+    if (params.output_config) throw Object.assign(new Error('400 invalid_request_error'), { status: 400, error: { error: { message: 'This model does not support the effort parameter.' } } });
+    return { model: params.model, stop_reason: 'end_turn', content: [{ type: 'text', text: '稳' }], usage: { input_tokens: 1, output_tokens: 1 } };
+  };
+  const llm = createLlm({ config: () => cfg, anthropicClient: () => ({ beta: { messages: { create } }, messages: { create } }) });
+  assert.equal((await llm.complete({ system: 's', user: 'u' })).text, '稳');
+  assert.deepEqual(sent.map((p) => 'output_config' in p), [true, false], '先带 effort，被拒后去掉再发一次');
+  assert.equal((await llm.complete({ system: 's', user: 'u' })).text, '稳');
+  assert.deepEqual(sent.map((p) => 'output_config' in p), [true, false, false], '记住了：下一句直接不带');
+  // 别的模型照样带 effort；和 effort 无关的 400 不重发。
+  cfg.model = 'claude-opus-4-1';
+  const before = sent.length;
+  await llm.complete({ system: 's', user: 'u' });
+  assert.equal(sent[before].output_config?.effort, 'low');
+  const plain = [];
+  const bad = createLlm({ config: () => cfg, anthropicClient: () => ({ messages: { create: async (p) => { plain.push(p); throw Object.assign(new Error('400'), { status: 400, error: { error: { message: 'max_tokens: too large' } } }); } } }) });
+  await expectCode(bad.complete({ system: 's', user: 'u' }), 'llm.http');
+  assert.equal(plain.length, 1);
+}
+
 // ── 环境变量里的 ANTHROPIC_BASE_URL / ANTHROPIC_CUSTOM_HEADERS 不管用（2026-11-30）──
 // 用真的 SDK、假的 fetch：Claude Code 转发常把 ANTHROPIC_BASE_URL 设成系统变量，官方 Key 不能被发过去。
 {

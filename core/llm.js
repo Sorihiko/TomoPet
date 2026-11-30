@@ -9,7 +9,7 @@
  *
  * 这里每次只写一句十几个字的话，而且打图中的话超过 9 秒就过时了：
  *   · OpenAI 兼容：temperature 1（和 SurfCore 一样，话要有变化）；
- *   · Anthropic：Claude Opus 5.5 的思考不能关，用 effort: low 让它少想、快回；不发 temperature（新模型会拒绝）；
+ *   · Anthropic：Claude Opus 5.5 的思考不能关，用 effort: low 让它少想、快回（不收 effort 的老模型去掉再发）；不发 temperature（新模型会拒绝）；
  *     打开服务端的拒答兜底（fallbacks: "default"），万一被安全分类器误拦，由兜底模型接着写，不至于这一句直接没了。
  */
 import Anthropic from '@anthropic-ai/sdk';
@@ -48,6 +48,12 @@ function httpFailure(status, detail, provider) {
   return codedError('llm.http', `模型服务返回 HTTP ${status}：${detail}`, '看返回的信息；服务那边出问题时等一会儿再试。');
 }
 
+/** Anthropic 的 400 是不是在说这个模型不收 effort。 */
+function rejectsEffort(error) {
+  if (error?.status !== 400) return false;
+  return /effort|output_config/i.test(`${error?.error?.error?.message ?? ''} ${error?.message ?? ''}`);
+}
+
 /**
  * @param {object} opts
  * @param {() => object} opts.config            llm 那一段设置（Key 已解密）
@@ -55,6 +61,10 @@ function httpFailure(status, detail, provider) {
  * @param {(options:object) => any} [opts.anthropicClient]  测试用：造一个假的 Anthropic 客户端
  */
 export function createLlm({ config, fetchImpl = globalThis.fetch, anthropicClient = (options) => new Anthropic(options), timeoutMs = LLM_TIMEOUT_MS } = {}) {
+  /** 试过不收 effort 的「地址 + 模型」：之后的请求不再带 effort。 */
+  const noEffort = new Set();
+  const effortKey = (cfg) => `${cfg.baseUrl || ''}|${cfg.model}`;
+
   function ready() {
     const cfg = config() || {};
     if (!cfg.apiKey) return { ok: false, code: 'llm.no-key', error: '还没填模型的 API Key', hint: '在设置「模型」里选接口、填 Key 和模型名，然后点「测试」。' };
@@ -101,12 +111,21 @@ export function createLlm({ config, fetchImpl = globalThis.fetch, anthropicClien
       max_tokens: Math.max(2000, maxTokens),
       system,
       messages: [{ role: 'user', content: user }],
-      output_config: { effort: 'low' },
+      ...(noEffort.has(effortKey(cfg)) ? {} : { output_config: { effort: 'low' } }),
       ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: 'default' } : {}),
     };
+    const send = (p) => (fallback ? client.beta.messages.create(p) : client.messages.create(p));
     let response;
     try {
-      response = fallback ? await client.beta.messages.create(params) : await client.messages.create(params);
+      try {
+        response = await send(params);
+      } catch (error) {
+        // 老模型（Sonnet / Haiku 4.5、3.x 等）不收 effort，回 400（2026-11-30）：去掉 effort 再发一次，记住这个模型，下一句直接不带。
+        if (!params.output_config || !rejectsEffort(error)) throw error;
+        noEffort.add(effortKey(cfg));
+        const { output_config: _effort, ...rest } = params;
+        response = await send(rest);
+      }
     } catch (error) {
       if (error instanceof Anthropic.APIConnectionTimeoutError) throw codedError('llm.timeout', `模型 ${timeoutMs / 1000} 秒没回`, '网络慢或服务忙；下一次照常。');
       if (error instanceof Anthropic.APIConnectionError) throw codedError('llm.network', `连不上 Anthropic：${String(error.message).slice(0, 120)}`, '检查网络（代理 / 防火墙）。');
