@@ -107,9 +107,11 @@ export const AR_PIVOT = 10;
 export function arFeel(ar, rulers, { slowed = false } = {}) {
   const r = rulersOf(rulers);
   if (!(ar > 0)) return '';
-  // 2026-11-30：开了 HT 是整首歌放慢、AR 跟着变低，HT 整体是降难度的，不说「这个 AR 更难读」
-  if (ar < r.arSlowBelow && slowed) return `偏慢（他觉得 ${r.arSlowBelow} 以下就算慢；是 HT 把整首歌放慢了，HT 整体是降难度的）`;
-  if (ar < r.arSlowBelow) return `偏慢（他觉得 ${r.arSlowBelow} 以下就算慢${ar < AR_PIVOT ? `；AR ${AR_PIVOT} 以下是越低越难读，这个 AR 更难读` : ''}）`;
+  // 2026-11-30：开了 HT 时用户的 AR 规矩照旧（10 以下越低越难读），放慢另说一句：整首歌慢了，节奏上是变简单的。
+  // slowed 是变慢的那个 mod（HT / DC），没有是 false
+  const hard = ar < AR_PIVOT ? `；AR ${AR_PIVOT} 以下是越低越难读，${slowed ? `${slowed} 把 AR 压到这么低，` : ''}这个 AR 更难读` : '';
+  const slow = slowed ? `；${slowed} 整首歌放慢了，节奏上是变简单的` : '';
+  if (ar < r.arSlowBelow) return `偏慢（他觉得 ${r.arSlowBelow} 以下就算慢${hard}${slow}）`;
   if (ar > r.arFastAbove) return ar > AR_PIVOT ? `偏快（AR ${AR_PIVOT} 以上越高越难）` : '偏快';
   return '普通';
 }
@@ -188,7 +190,7 @@ export function mapDetail(map = {}, mods = '', rulers, { streamTapBpm = null } =
   }
   if (map.ar > 0) {
     const was = map.arOriginal > 0 && Math.abs(map.arOriginal - map.ar) >= 0.05 ? `（不开 mod 是 ${map.arOriginal}）` : '';
-    parts.push(`AR ${map.ar}${was}，${arFeel(map.ar, rulers, { slowed: (hasMod(mods, 'HT') || hasMod(mods, 'DC')) && !hasMod(mods, 'EZ') })}`);
+    parts.push(`AR ${map.ar}${was}，${arFeel(map.ar, rulers, { slowed: !hasMod(mods, 'EZ') && ['HT', 'DC'].find((code) => hasMod(mods, code)) })}`);
   }
   if (map.cs > 0) {
     const was = map.csOriginal > 0 && Math.abs(map.csOriginal - map.cs) >= 0.05 ? `（不开 mod 是 ${map.csOriginal}）` : '';

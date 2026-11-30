@@ -220,7 +220,7 @@ const event = (kind, extra = {}) => ({
     assert.ok(watch.describeEvent(event('start', { mods: 'AP', map: RX_MAP })).includes('点不动'), 'AP 还是自己点');
     for (const mods of ['', 'HD', 'DT', 'HDHR']) assert.ok(!/Relax|Autopilot|不算数/.test(watch.describeEvent(event('finish', { mods, map: RX_MAP, pp: 300 }))), `${mods || '不开 mod'}：不带`);
   }
-  // 别的 mod（2026-11-30）：只有会改星数的 mod 才写「算上 mod」；BPM 只写变速的那个 mod；HT 的低 AR 不说「更难读」；开了的 mod 各一句
+  // 别的 mod（2026-11-30）：只有会改星数的 mod 才写「算上 mod」；BPM 只写变速的那个 mod；HT 的低 AR 照旧说难读、另说节奏放慢了；开了的 mod 各一句
   {
     const M = { title: 'M', version: '', stars: 5.8, maxCombo: 800, bpm: 174, bpmMin: 174, bpmMax: 174, ar: 9.3, arOriginal: 9.3, cs: 4, csOriginal: 4, rate: 1 };
     const hd = watch.describeEvent(event('start', { mods: 'HD', map: M }));
@@ -231,7 +231,9 @@ const event = (kind, extra = {}) => ({
     assert.ok(nc.startsWith('BPM 261（算上 NC）'), nc);
     assert.ok(watch.mapDetail({ ...M, bpm: 261, rate: 1.5 }, 'HDDT').startsWith('BPM 261（算上 DT）'));
     const ht = watch.mapDetail({ ...M, bpm: 131, ar: 7.7, arOriginal: 9, rate: 0.75 }, 'HT');
-    assert.ok(ht.startsWith('BPM 131（算上 HT），偏慢') && ht.includes('AR 7.7（不开 mod 是 9），偏慢（他觉得 9 以下就算慢；是 HT 把整首歌放慢了，HT 整体是降难度的）') && !ht.includes('更难读'), ht);
+    // 用户的 AR 规矩开 HT 也照旧（10 以下越低越难读），放慢另说（2026-11-30）
+    assert.ok(ht.startsWith('BPM 131（算上 HT），偏慢') && ht.includes('AR 7.7（不开 mod 是 9），偏慢（他觉得 9 以下就算慢；AR 10 以下是越低越难读，HT 把 AR 压到这么低，这个 AR 更难读；HT 整首歌放慢了，节奏上是变简单的）'), ht);
+    assert.ok(watch.mapDetail({ ...M, bpm: 131, ar: 7.7, arOriginal: 9, rate: 0.75 }, 'DC').includes('DC 把 AR 压到这么低'), 'DC 同 HT');
     assert.ok(watch.mapDetail({ ...M, ar: 4.5, arOriginal: 9 }, 'EZHT').includes('更难读'), 'EZ 和 HT 一起开：AR 低主要是 EZ 压的，照旧说难读');
     assert.equal(watch.modNotes(''), '');
     assert.equal(watch.modNotes('DT'), '', 'DT 别处说过了');
