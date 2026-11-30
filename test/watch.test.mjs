@@ -210,10 +210,12 @@ const event = (kind, extra = {}) => ({
   assert.ok(watch.describeEvent(event('start', { mods: '', map: withDetail }), { mapInfo: { tags: [], profileText: '偏串图：串 9 段' } }).includes('从谱面看：偏串图') && !watch.describeEvent(event('start', { mods: '', map: withDetail }), { mapInfo: { tags: [], profileText: '偏串图' } }).includes('标签'), '没有标签就只说从谱面看的');
   assert.ok(!watch.describeEvent(event('start', { mods: '', map: withDetail })).includes('标签'), '还没准备好就不提');
   // 主要考什么（2026-11-21，tosu 算好的 aim / 手速星数）：aim ≥ 手速 × 1.4 偏 aim；手速比 aim 高偏手速；中间差不多；读不到不说
-  assert.equal(watch.skillFeel({ starsAim: 3.6, starsSpeed: 2.2 }), '偏 aim（aim 3.6 星、手速 2.2 星）');
-  assert.equal(watch.skillFeel({ starsAim: 2.6, starsSpeed: 2.9 }), '偏手速（aim 2.6 星、手速 2.9 星）');
-  assert.equal(watch.skillFeel({ starsAim: 3.0, starsSpeed: 2.6 }), 'aim 和手速差不多（aim 3 星、手速 2.6 星）');
-  assert.equal(watch.skillFeel({ starsAim: 3.6, starsSpeed: 2.2, sliderFactor: 0.82 }), '偏 aim（aim 3.6 星、手速 2.2 星），滑条也占了不少难度');
+  // 2026-11-30：不报分项星数（「aim 3.9 星、手速 3.2 星」挨着总星数 7.74，她会说「手速才 3.2 星不难」），只给比较的结论
+  assert.equal(watch.skillFeel({ starsAim: 3.6, starsSpeed: 2.2 }), '偏 aim（aim 那部分明显比手速难）');
+  assert.equal(watch.skillFeel({ starsAim: 2.6, starsSpeed: 2.9 }), '偏手速（手速那部分比 aim 还难）');
+  assert.equal(watch.skillFeel({ starsAim: 3.0, starsSpeed: 2.6 }), 'aim 和手速两样都要（差不多难）');
+  assert.equal(watch.skillFeel({ starsAim: 3.6, starsSpeed: 2.2, sliderFactor: 0.82 }), '偏 aim（aim 那部分明显比手速难），滑条也占了不少难度');
+  assert.ok(!/\d/.test(watch.skillFeel({ starsAim: 3.9, starsSpeed: 3.2 })), '一个数都不带');
   assert.equal(watch.skillFeel({}), '');
   const skilled = watch.describeEvent(event('start', { mods: '', map: { ...withDetail, starsAim: 3.6, starsSpeed: 2.2 } }));
   assert.ok(skilled.includes('主要考的：偏 aim') && skilled.indexOf('主要考的') < skilled.indexOf('BPM'), skilled);

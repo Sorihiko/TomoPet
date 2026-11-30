@@ -188,8 +188,9 @@ export function skillFeel(map = {}) {
   const aim = Number(map.starsAim) || 0;
   const speed = Number(map.starsSpeed) || 0;
   if (!(aim > 0 && speed > 0)) return '';
-  const nums = `aim ${aim} 星、手速 ${speed} 星`;
-  const main = aim >= speed * AIM_HEAVY_RATIO ? `偏 aim（${nums}）` : speed > aim ? `偏手速（${nums}）` : `aim 和手速差不多（${nums}）`;
+  // 2026-11-30：不报分项星数。aim / 手速只是总星数的组成部分（各自天生只有总数一半左右），和总星数写在一起，
+  // 她会说「手速才 3.2 星，不难」。只给比较的结论。
+  const main = aim >= speed * AIM_HEAVY_RATIO ? '偏 aim（aim 那部分明显比手速难）' : speed > aim ? '偏手速（手速那部分比 aim 还难）' : 'aim 和手速两样都要（差不多难）';
   const sf = Number(map.sliderFactor) || 0;
   return `${main}${sf > 0 && sf < 0.9 ? '，滑条也占了不少难度' : ''}`;
 }
