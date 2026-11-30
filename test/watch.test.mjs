@@ -166,6 +166,20 @@ const event = (kind, extra = {}) => ({
   for (const kind of ['finish', 'fail', 'quit', 'combo-break', 'break', 'retry']) assert.ok(watch.describeEvent(event(kind, { mods: 'HDEZ', map: EZ_MAP, lostCombo: 300, before: {} })).includes('EZ 是增加难度的 mod'), `${kind}：开了 EZ 都带说明`);
   assert.ok(watch.describeEvent(event('start', { mods: 'EZ', map: { title: 'NO_STARS', version: '', stars: 0, maxCombo: 0 } })).includes('《NO_STARS》，开了 EZ（EZ 是增加难度的 mod'), '读不到星数也说明');
   for (const mods of ['', 'HD', 'DT', 'HDHR']) assert.ok(!watch.describeEvent(event('start', { mods, map: EZ_MAP })).includes('EZ 是增加难度'), `${mods || '不开 mod'}：不带 EZ 的说明`);
+  // RX / AP / AT 是「替他打」的 mod：每一句都带说明，pp 不算数，RX 不说「点不动」（2026-11-30，summaries.json 里真有 RX 的几场）
+  {
+    const RX_MAP = { title: 'RX_MAP', version: 'Insane', stars: 7.97, maxCombo: 1200, bpm: 250, bpmMin: 250, bpmMax: 250, ar: 9.8, arOriginal: 9.8, cs: 4, csOriginal: 4, rate: 1 };
+    for (const kind of ['start', 'combo', 'combo-break', 'break', 'finish', 'fail', 'quit', 'retry']) {
+      const text = watch.describeEvent(event(kind, { mods: 'RX', map: RX_MAP, lostCombo: 300, mark: 500, before: {} }));
+      assert.ok(text.includes('RX 是 Relax：游戏自动点，只管瞄准') && text.includes('别拿来夸难度'), `${kind}：${text}`);
+    }
+    assert.ok(watch.describeEvent(event('finish', { mods: 'HDAP', map: RX_MAP })).includes('AP 是 Autopilot'));
+    assert.ok(watch.describeEvent(event('finish', { mods: 'RX', map: RX_MAP, pp: 480, rank: 'S' })).includes('480pp（开了 RX 不算数）'));
+    const rxStart = watch.describeEvent(event('start', { mods: 'RX', map: RX_MAP }));
+    assert.ok(rxStart.includes('BPM 250，很快；') && !rxStart.includes('点不动'), rxStart);
+    assert.ok(watch.describeEvent(event('start', { mods: 'AP', map: RX_MAP })).includes('点不动'), 'AP 还是自己点');
+    for (const mods of ['', 'HD', 'DT', 'HDHR']) assert.ok(!/Relax|Autopilot|不算数/.test(watch.describeEvent(event('finish', { mods, map: RX_MAP, pp: 300 }))), `${mods || '不开 mod'}：不带`);
+  }
   // HR 不变速：BPM 不说「算上」；CS 变了带原值；圈很小。
   assert.equal(watch.mapDetail({ bpm: 180, bpmMin: 170, bpmMax: 200, ar: 10, arOriginal: 9.4, cs: 5.2, csOriginal: 4, rate: 1 }, 'HR'), 'BPM 180（有变速，170–200），中等；AR 10（不开 mod 是 9.4），普通；CS 5.2（不开 mod 是 4），圈很小');
   assert.equal(watch.mapDetail({}, ''), '', '读不到就什么都不写');
@@ -435,6 +449,7 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   assert.ok(prompt.system.includes('SS 只有 100% 准确率才有') && prompt.system.includes('别说「稳住就能 SS」') && prompt.system.includes('有 miss 就拿不到 S 和 SS'), '2026-11-30：SS 要 100% 准确率（她说过「99acc 稳住就能SS了」）');
   assert.ok(prompt.system.includes('银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档'), '银色评级不是另一档');
   assert.ok(prompt.system.includes('全连（FC）是从头到尾连击没断过') && prompt.system.includes('漏接几个滑条尾') && prompt.system.includes('miss 0 不等于全连') && !prompt.system.includes('一个都没漏'), '全连的说法（2026-11-30 用户定的）');
+  assert.ok(prompt.system.includes('RX（Relax，自动点、只管瞄）') && prompt.system.includes('别当真本事夸'), 'RX / AP 的规则');
   assert.ok(prompt.system.includes('照上面给的阿拉伯数字写') && prompt.system.includes('不要改写成汉字'), '真机：5.91 星被模型写成「五倍九」');
   assert.ok(prompt.system.includes('AR 10 以下是越低越难') && prompt.system.includes('AR 10 以上才是越高越难') && prompt.system.includes('EZ 这个 mod 名字叫「简单」，实际是增加难度的') && prompt.system.includes('别说成「降难度」') && prompt.system.includes('别拿星数说它简单'), '2026-11-20 用户纠正：EZ 是加难度的；AR 10 以下越低越难');
   assert.ok(prompt.user.includes('打完了《SONG_TITLE》') && prompt.user.includes('评级 A') && prompt.user.endsWith('对他说一句。'));

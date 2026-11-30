@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import { codedError, dataPath, failureOf, isPlainObject } from './store.js';
 import { DEFAULTS } from './config.js';
-import { createOsuTracker, isSilverRank, normalizeSnapshot, progressOf, rankLabel } from './events.js';
+import { assistedMods, createOsuTracker, isSilverRank, normalizeSnapshot, progressOf, rankLabel } from './events.js';
 import { momentOf, playingAfter } from './moments.js';
 import { mouthTrackFromText, mouthTrackFromWav } from './speakable.js';
 import { createHeadsUp } from './heads-up.js';
@@ -120,6 +120,17 @@ export function hasMod(mods, code) {
  * 不写「星数变小了」：EZ 和 DT 一起开时星数其实是变大的，而且模型手里没有不开 mod 的星数可以比。
  */
 const EZ_NOTE = '（EZ 是增加难度的 mod：它把 AR 压低、圈更难读；EZ 会把星数算低，别拿星数说它简单）';
+/**
+ * 「替他打」的 mod（2026-11-30，summaries.json 里真有 RX 的几场被当成正常成绩夸）：开了就在图的描述后面跟一句。
+ * 不带人称（称呼可能是她 / TA）。
+ */
+const ASSIST_NOTE = {
+  RX: '（RX 是 Relax：游戏自动点，只管瞄准；不上榜、没有 pp，星数和 pp 跟正常打的没法比，别拿来夸难度）',
+  AP: '（AP 是 Autopilot：光标自动移，只管点；不上榜、没有 pp，星数和 pp 跟正常打的没法比，别拿来夸难度）',
+  AT: '（AT 是 Autoplay：游戏全自动打，不是本人打的）',
+  CN: '（CN 是 Cinema：游戏全自动打，不是本人打的）',
+};
+const assistNote = (mods) => ASSIST_NOTE[assistedMods(mods)] || '';
 function csFeel(cs) {
   if (!(cs > 0)) return '';
   if (cs >= 5) return '圈很小';
@@ -134,7 +145,9 @@ export function mapDetail(map = {}, mods = '', rulers) {
       mods && Math.abs((Number(map.rate) || 1) - 1) > 0.01 ? `算上 ${mods}` : '',
       map.bpmMin > 0 && map.bpmMax > 0 && map.bpmMax - map.bpmMin >= 5 ? `有变速，${map.bpmMin}–${map.bpmMax}` : '',
     ].filter(Boolean);
-    parts.push(`BPM ${map.bpm}${notes.length ? `（${notes.join('，')}）` : ''}，${bpmFeel(map.bpm, rulers)}`);
+    // 开了 RX / AT 不用自己点：不带「点不动」那句（2026-11-30）
+    const tapless = ['RX', 'AT', 'CN'].includes(assistedMods(mods));
+    parts.push(`BPM ${map.bpm}${notes.length ? `（${notes.join('，')}）` : ''}，${bpmFeel(map.bpm, tapless ? { ...rulersOf(rulers), bpmVeryFastNote: '' } : rulers)}`);
   }
   if (map.ar > 0) {
     const was = map.arOriginal > 0 && Math.abs(map.arOriginal - map.ar) >= 0.05 ? `（不开 mod 是 ${map.arOriginal}）` : '';
@@ -167,7 +180,7 @@ export function skillFeel(map = {}) {
 
 const mapLine = (map, mods) => {
   const level = starsText(map.stars, mods);
-  return `《${map.title || '（读不到歌名）'}》${map.version ? ` [${map.version}]` : ''}${level ? `，${level}` : ''}${hasMod(mods, 'EZ') ? EZ_NOTE : ''}`;
+  return `《${map.title || '（读不到歌名）'}》${map.version ? ` [${map.version}]` : ''}${level ? `，${level}` : ''}${hasMod(mods, 'EZ') ? EZ_NOTE : ''}${assistNote(mods)}`;
 };
 
 /**
@@ -254,7 +267,7 @@ export function describeEvent(event, { pronoun = '他', rulers, mapInfo = null }
     case 'retry':
       return `${p}把${song}重开了，这是第 ${event.retries} 次重开。上一把${event.before?.progress != null ? `打到 ${percent(event.before.progress)}` : '没打多远'}，准确率 ${event.before?.acc ?? '?'}%，miss ${event.before?.miss ?? '?'} 个。`;
     case 'finish':
-      return `${p}打完了${song}。成绩：评级 ${rankText(event.rank)}，准确率 ${event.acc}%，最大连击 ${event.peakCombo}${event.map.maxCombo ? ` / ${event.map.maxCombo}` : ''}，miss ${event.miss} 个${event.pp ? `，${event.pp}pp` : ''}。${fcResult(event)}${event.retries ? `这张之前重开了 ${event.retries} 次。` : ''}${place}`;
+      return `${p}打完了${song}。成绩：评级 ${rankText(event.rank)}，准确率 ${event.acc}%，最大连击 ${event.peakCombo}${event.map.maxCombo ? ` / ${event.map.maxCombo}` : ''}，miss ${event.miss} 个${event.pp ? `，${event.pp}pp${assistedMods(event.mods) ? `（开了 ${assistedMods(event.mods)} 不算数）` : ''}` : ''}。${fcResult(event)}${event.retries ? `这张之前重开了 ${event.retries} 次。` : ''}${place}`;
     case 'fail':
       return `${p}打${song}的时候没血了，失败${where}。当时准确率 ${event.acc}%，miss ${event.miss} 个，最长 ${event.peakCombo} 连。${place}`;
     case 'quit':
@@ -447,7 +460,7 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
         : resting
         ? '- 可以报一两个数（比如现在多少 pp、出了多少个 100），再带一句你的看法；不要把所有数都念一遍。'
         : '- 不要念数据流水账（不要把准确率、连击数一个个报一遍），最多提一个数。',
-      '- 不懂的术语别硬用。知道这些就够了：miss 是没点到；连击断了很可惜；全连（FC）是从头到尾连击没断过（没有 miss、没有滑条断），很厉害，漏接几个滑条尾、最大连击比满的少一点也算全连；miss 0 不等于全连（滑条断不算 miss，但会断连）；算不算全连、全连还在不在，给你的话里写了，照着说；评级从高到低是 SS、S、A、B、C、D（银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档，不是另一档评级）：SS 只有 100% 准确率才有（一个 100、50、miss 都没有），出过一个 100 / 50 / miss 这一把就不可能 SS 了，别说「稳住就能 SS」「差一点 SS」；有 miss 就拿不到 S 和 SS，最高 A；99% 准确率已经很准，但离 SS 不是差一点；打的过程中给你的话里写了这一把还能不能 SS，照着说；星数越高越难，这里给你的星数都是算上 mod 之后的（开了 DT 之类会变难，星数已经包含了）；BPM 是节奏快慢，AR 是圈出现得多快，CS 是圈的大小，快慢已经替你判断好了，照着说，别自己换算；100 和 50 是点到了但不够准，会掉准确率；pp 是这一把的表现分，越高越好；mp 是多人房，几个人同时打同一张图比分数。',
+      '- 不懂的术语别硬用。知道这些就够了：miss 是没点到；连击断了很可惜；全连（FC）是从头到尾连击没断过（没有 miss、没有滑条断），很厉害，漏接几个滑条尾、最大连击比满的少一点也算全连；miss 0 不等于全连（滑条断不算 miss，但会断连）；算不算全连、全连还在不在，给你的话里写了，照着说；评级从高到低是 SS、S、A、B、C、D（银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档，不是另一档评级）：SS 只有 100% 准确率才有（一个 100、50、miss 都没有），出过一个 100 / 50 / miss 这一把就不可能 SS 了，别说「稳住就能 SS」「差一点 SS」；有 miss 就拿不到 S 和 SS，最高 A；99% 准确率已经很准，但离 SS 不是差一点；打的过程中给你的话里写了这一把还能不能 SS，照着说；星数越高越难，这里给你的星数都是算上 mod 之后的（开了 DT 之类会变难，星数已经包含了）；BPM 是节奏快慢，AR 是圈出现得多快，CS 是圈的大小，快慢已经替你判断好了，照着说，别自己换算；100 和 50 是点到了但不够准，会掉准确率；pp 是这一把的表现分，越高越好；mp 是多人房，几个人同时打同一张图比分数；RX（Relax，自动点、只管瞄）和 AP（Autopilot，自动瞄、只管点）是辅助 mod，不上榜、没有 pp，开了它们的星数、pp、全连别当真本事夸，也别和正常打的比。',
       // 2026-11-20 用户纠正：「EZ mod 是增加难度的不是降低难度的，ar10 以下 ar 越低谱面越难，ar10 以上才是越高越难」。
       `- 关于难度别想当然：AR 不是越低越简单——AR ${AR_PIVOT} 以下是越低越难（圈在屏幕上留得久、挤在一起，更难读），AR ${AR_PIVOT} 以上才是越高越难。EZ 这个 mod 名字叫「简单」，实际是增加难度的（它把 AR 压低，更难读）：开了 EZ 别说成「降难度」「变简单了」，EZ 会把星数算低，别拿星数说它简单。`,
       // 2026-11-19 真机：5.91 星被写成「五倍九硬开 DT」——模型自己把数字改写成汉字写歪了。念出来时会把数字转成读音，这里不用它管。
