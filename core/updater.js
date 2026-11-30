@@ -21,6 +21,8 @@ export const UPDATE_REPO = 'Sorihiko/TomoPet';
 export const RELEASES_PAGE = `https://github.com/${UPDATE_REPO}/releases`;
 /** Releases 里认哪个附件：npm run package 打出来的包。 */
 export const ASSET_PATTERN = /^TomoPet-\d+\.\d+\.\d+-win-x64\.zip$/;
+/** 包里的 exe 叫什么（scripts/package-win.mjs 打出来的）。 */
+export const PACKAGE_EXE = 'TomoPet.exe';
 export const FIRST_CHECK_MS = 20_000;
 export const CHECK_EVERY_MS = 6 * 3600_000;
 const CHECK_TIMEOUT_MS = 15_000;
@@ -357,8 +359,15 @@ export function createUpdater({
       const unpacked = path.join(work, 'x');
       await expand(zip, unpacked);
       fs.rmSync(zip, { force: true });
-      const src = findAppFolder(unpacked, exeName);
-      if (!src) throw codedError('update.bad-package', `新版本的包里找不到 ${exeName}`, '这个版本的包不对：去发布页看看，或者自己下载。');
+      let src = findAppFolder(unpacked, exeName);
+      if (!src) {
+        src = findAppFolder(unpacked, PACKAGE_EXE);
+        if (!src) throw codedError('update.bad-package', `新版本的包里找不到 ${PACKAGE_EXE}`, '这个版本的包不对：去发布页看看，或者自己下载。');
+        // 用户把 exe 改了名：新包里的 exe 也改成这个名字，脚本照常换掉它、重新打开它
+        // （2026-11-30 复核发现原来永远报「包不对」；只认 TomoPet.exe 的话会多拷一个新 exe，重开的却是旧的那个）
+        fs.renameSync(path.join(src, PACKAGE_EXE), path.join(src, exeName));
+        log(`[update] 程序改过名（${exeName}），新版本的 exe 也用这个名字`);
+      }
       let newVersion = '';
       try { newVersion = JSON.parse(fs.readFileSync(path.join(src, 'resources', 'app', 'package.json'), 'utf8')).version; } catch {}
       if (newVersion !== latest.version) throw codedError('update.bad-package', `包里的版本是 ${newVersion || '（读不到）'}，不是 ${latest.version}`, '这个版本的包不对：去发布页看看，或者自己下载。');

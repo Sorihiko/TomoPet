@@ -213,6 +213,30 @@ if (isWin) {
   await blocked(() => ({ on() {}, unref() {} }), '脚本一直没写出 started');
   await blocked(() => ({ on(ev, cb) { if (ev === 'error') setTimeout(() => cb(new Error('spawn powershell.exe ENOENT')), 20); }, unref() {} }), '起进程就出错');
 
+  // 用户把 exe 改了名（osu桌宠.exe）：照样能更新，新的 exe 用用户起的名字，重新打开的也是它（2026-11-30 复核发现原来永远报「包不对」）
+  {
+    const renamedDir = path.join(sandbox, '改名', 'TomoPet');
+    fs.mkdirSync(path.join(renamedDir, 'resources', 'app'), { recursive: true });
+    const renamedExe = path.join(renamedDir, 'osu桌宠.exe');
+    fs.writeFileSync(renamedExe, 'OLD_EXE');
+    const calls = [];
+    const u = createUpdater({
+      currentVersion: '0.1.0', fetchImpl: viaLocal(rel({ assets: asset() })), tempDir: path.join(sandbox, 'temp'), exePath: renamedExe,
+      isPackaged: true, logFile: path.join(sandbox, 'log.txt'), quit: () => {}, platform: 'win32', pid: 999997,
+      spawnImpl: (c, a) => { calls.push(a); fs.writeFileSync(path.join(a[a.indexOf('-Work') + 1], 'started'), 'ok'); return { on() {}, unref() {} }; },
+    });
+    await u.check();
+    assert.equal((await u.install()).phase, 'restarting');
+    const a = calls[0];
+    const argOf = (name) => a[a.indexOf(name) + 1];
+    assert.equal(argOf('-Exe'), renamedExe, '重新打开用户改过名的 exe');
+    assert.deepEqual([fs.readFileSync(path.join(argOf('-Src'), 'osu桌宠.exe'), 'utf8'), fs.existsSync(path.join(argOf('-Src'), 'TomoPet.exe'))], ['NEW_EXE', false], '新包里的 exe 改成同一个名字');
+    // 真跑一遍装新文件的脚本（不重开）：改过名的 exe 换成新的，不多出一个 TomoPet.exe
+    execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', argOf('-File'), '-ProcId', argOf('-ProcId'), '-Src', argOf('-Src'), '-Dst', argOf('-Dst'), '-Exe', argOf('-Exe'), '-Work', argOf('-Work'), '-Log', argOf('-Log'), '-NoStart'], { windowsHide: true, timeout: 60_000 });
+    assert.deepEqual([fs.readFileSync(renamedExe, 'utf8'), fs.existsSync(path.join(renamedDir, 'TomoPet.exe'))], ['NEW_EXE', false]);
+    await new Promise((r) => setTimeout(r, 400));
+  }
+
   // 写盘出错（盘满了）：报错、能再点一次，不卡在「正在下载」（复核发现原来主进程弹异常、一直卡着）
   {
     const u = createUpdater({
