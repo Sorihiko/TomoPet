@@ -1021,6 +1021,31 @@ async function summaryOf(plays) {
   const won = await summaryOf([{ map: koi('Extreme', 8.27), mods: 'DT', rank: 'A', retries: 6 }]);
   assert.ok(won.includes('[Extreme]（开了 DT，算上 mod 是 8.27 星）重开了 6 次，这个难度最后打过了（A）。'), won);
 }
+{
+  // 小结有字数预算（2026-11-30 复核：长歌名的一场能超过 journal 的 600 字，截在半句上）：开头和打得最好的那句留着，放不下的整句不要
+  const long = (tag, stars) => ({ title: `${tag} ${'LONG_TITLE_'.repeat(5)}`, version: `${tag} ${'DIFF_'.repeat(6)}`, stars, maxCombo: 1000 });
+  const text = await summaryOf([
+    { map: long('BEST', 5.8), mods: 'HD', rank: 'SH', acc: 98.28, miss: 0, pp: 211 },
+    { map: long('TOP', 8.04), mods: 'DT', rank: 'B', acc: 90.68, miss: 24, pp: 114 },
+    { map: long('FC1', 4.1), rank: 'S', acc: 97, miss: 0, pp: 90, fullCombo: true, peakCombo: 1000 },
+    { map: long('FC2', 4.0), rank: 'S', acc: 97, miss: 0, pp: 80, fullCombo: true, peakCombo: 1000 },
+    { map: long('EZ', 3.9), mods: 'EZ', rank: 'A', acc: 95, miss: 1, pp: 70 },
+    { map: long('RX', 9.9), mods: 'RX', rank: 'B', acc: 85, miss: 9, pp: 0 },
+    { kind: 'fail', map: long('NEAR', 6.6), miss: 17, progress: 0.98 },
+    { kind: 'fail', map: long('STUCK', 7.0), miss: 3, progress: 0.3, retries: 8 },
+  ]);
+  assert.ok(Array.from(text).length <= 450, `${Array.from(text).length}：${text}`);
+  assert.ok(text.startsWith('【看他打 osu】那一场看他打了 8 把') && text.includes('打得最好的一把（pp 最高）是《BEST') && text.endsWith('。'), text);
+}
+{
+  // 提示词里的记忆超了从最早的整条去掉，最新那条留全（2026-11-30 复核：原来 slice(0, 1400) 截掉的是最新那条）
+  const clock = Date.parse('2026-11-19T20:00:00+08:00');
+  const entry = (tag, days) => ({ at: clock - days * 86_400_000, text: `${tag}${'很长的小结'.repeat(110)}${tag}_END` });
+  const { state, calls, service } = harness({ memory: [entry('OLD', 3), entry('MID', 2), entry('NEW', 1)] });
+  await service.handleEvent(event('finish', { at: state.clock, rank: 'A', progress: 1 }));
+  const system = calls.complete[0].system;
+  assert.ok(system.includes('NEW_END') && system.includes('MID_END') && !system.includes('OLD'), system.slice(0, 300));
+}
 
 // ── 4. 字幕 / 气泡 / 只念，和语音 ─────────────────────────────────────────────
 {

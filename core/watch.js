@@ -71,6 +71,9 @@ const dayKey = (now) => new Date(now).toLocaleDateString('sv-SE');
 const percent = (value) => (value === null || value === undefined ? '' : `${Math.round(value * 100)}%`);
 /** 评级的叫法：tosu 的代号（X / XH / SH）翻成 SS / 银SS / 银S，不带长解释（2026-11-30 用户；同一档的说明在提示词规则里）。 */
 const rankText = (code) => rankLabel(code) || '?';
+/** 一场小结最多多少字（journal 存的时候截在 600），提示词里几条记忆加起来最多多少字。 */
+const SUMMARY_MAX = 450;
+const MEMORY_MAX = 1400;
 /** 评级排第几（SS 是 0，银的和不银的同一档，认不出的排最后），挑一场里打得最好的一把用。 */
 const rankOrder = (code) => { const i = ['SS', 'S', 'A', 'B', 'C', 'D'].indexOf(rankLabel(code).replace('银', '')); return i < 0 ? 6 : i; };
 /**
@@ -499,7 +502,11 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
     if (!passed.length && plays.length < 3) return false; // 随手点开又退出的不值得记
     const p = personaInfo().pronoun;
     const fails = plays.filter((play) => play.result === 'fail');
-    const parts = [`【看${p}打 osu】那一场看${p}打了 ${plays.length} 把，打完 ${passed.length} 把${fails.length ? `，失败 ${fails.length} 把` : ''}。`];
+    // 2026-11-30：小结有字数预算（SUMMARY_MAX）。开头和打得最好的那句一定留，别的照顺序放，放不下的整句不要，
+    // 不让 journal 的 600 字截在半句上
+    const parts = [];
+    const add = (text, must = false) => parts.push({ text, must });
+    add(`【看${p}打 osu】那一场看${p}打了 ${plays.length} 把，打完 ${passed.length} 把${fails.length ? `，失败 ${fails.length} 把` : ''}。`, true);
     // 只说「星数最高」，不说「最难」：星数算上了 mod，而 EZ 会把星数算低、实际却更难（2026-11-20 用户纠正），按星数排出来的不一定最难。
     const ezMark = (play) => (hasMod(play.mods, 'EZ') ? '；EZ 是增加难度的 mod，别拿星数说它简单' : '');
     const nameOf = (play) => `《${play.title}》${play.version ? ` [${play.version}]` : ''}`;
@@ -511,20 +518,21 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
     const assisted = passed.filter((play) => assistedMods(play.mods));
     const best = [...real].sort((a, b) => (b.pp || 0) - (a.pp || 0) || rankOrder(a.rank) - rankOrder(b.rank) || b.acc - a.acc)[0];
     const top = [...real].sort((a, b) => b.stars - a.stars || b.acc - a.acc)[0];
-    if (best) parts.push(`${best === top ? '打得最好、也是星数最高的一把是' : `打得最好的一把${best.pp > 0 ? '（pp 最高）' : ''}是`}${headOf(best)}：${rankLabel(best.rank) || '?'}，准确率 ${best.acc}%，${playFc(best)}${best.pp > 0 ? `，${best.pp}pp` : ''}。`);
-    if (top && top !== best) parts.push(`星数最高的一把是${headOf(top)}：${rankLabel(top.rank) || '?'}，${playFc(top)}。`);
+    if (best) add(`${best === top ? '打得最好、也是星数最高的一把是' : `打得最好的一把${best.pp > 0 ? '（pp 最高）' : ''}是`}${headOf(best)}：${rankLabel(best.rank) || '?'}，准确率 ${best.acc}%，${playFc(best)}${best.pp > 0 ? `，${best.pp}pp` : ''}。`, true);
+    if (top && top !== best) add(`星数最高的一把是${headOf(top)}：${rankLabel(top.rank) || '?'}，${playFc(top)}。`);
     const fcs = real.filter((play) => play.fullCombo && play !== best && play !== top);
-    if (fcs.length) parts.push(`还全连了${fcs.slice(0, 2).map(nameOf).join('、')}${fcs.length > 2 ? ` 等 ${fcs.length} 把` : ''}。`);
+    if (fcs.length) add(`还全连了${fcs.slice(0, 2).map(nameOf).join('、')}${fcs.length > 2 ? ` 等 ${fcs.length} 把` : ''}。`);
     // 开着 EZ 打完的另记一笔，免得因为星数低被上面那句盖掉。
     const ez = real.find((play) => play !== best && play !== top && hasMod(play.mods, 'EZ'));
-    if (ez) parts.push(`还开着 EZ 打完了${headOf(ez)}。`);
+    if (ez) add(`还开着 EZ 打完了${headOf(ez)}。`);
     if (assisted.length) {
       const codes = [...new Set(assisted.map((play) => assistedMods(play.mods)))].join(' / ');
-      parts.push(`${real.length ? '另外' : '只'}开着 ${codes} 打完了${nameOf(assisted[0])}${assisted.length > 1 ? ` 等 ${assisted.length} 把` : ''}（${codes} 是辅助 mod，星数和成绩都不算数）。`);
+      // 只有辅助 mod 打完的：这句就是主要的，一定留
+      add(`${real.length ? '另外' : '只'}开着 ${codes} 打完了${nameOf(assisted[0])}${assisted.length > 1 ? ` 等 ${assisted.length} 把` : ''}（${codes} 是辅助 mod，星数和成绩都不算数）。`, !real.length);
     }
     // 差一点就打完的失败（九成以上）记一笔
     const close = [...fails].filter((play) => !assistedMods(play.mods)).sort((a, b) => (b.progress || 0) - (a.progress || 0))[0];
-    if (close && close.progress >= 0.9) parts.push(`${nameOf(close)}打到 ${percent(close.progress)} 失败了，差一点打完。`);
+    if (close && close.progress >= 0.9) add(`${nameOf(close)}打到 ${percent(close.progress)} 失败了，差一点打完。`);
     const stuck = [...plays].sort((a, b) => b.retries - a.retries)[0];
     // 重开最多的那张：带上哪个难度、最后打没打过（2026-11-30：原来只写「重开了 9 次」，会被说成「9 次才打过」，其实那个难度没过，打过的是另一个难度）
     if (stuck && stuck.retries >= 5) {
@@ -532,9 +540,17 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
       const won = same.filter((play) => play.result === 'finish').at(-1);
       const far = Math.max(...same.map((play) => play.progress || 0));
       const other = won ? null : passed.find((play) => play.title === stuck.title && play.version !== stuck.version);
-      parts.push(`${headOf(stuck)}重开了 ${stuck.retries} 次，${won ? `这个难度最后打过了（${rankLabel(won.rank) || '?'}）` : `这个难度没打过（最远打到 ${percent(far)}）`}${other?.version ? `；同一首歌的 [${other.version}] 打过了` : ''}。`);
+      add(`${headOf(stuck)}重开了 ${stuck.retries} 次，${won ? `这个难度最后打过了（${rankLabel(won.rank) || '?'}）` : `这个难度没打过（最远打到 ${percent(far)}）`}${other?.version ? `；同一首歌的 [${other.version}] 打过了` : ''}。`);
     }
-    try { return journal.append({ at: now, text: parts.join('') }) !== false; } catch { return false; }
+    const size = (text) => Array.from(text).length;
+    let used = parts.filter((part) => part.must).reduce((n, part) => n + size(part.text), 0);
+    const kept = parts.filter((part) => {
+      if (part.must) return true;
+      if (used + size(part.text) > SUMMARY_MAX) return false;
+      used += size(part.text);
+      return true;
+    });
+    try { return journal.append({ at: now, text: kept.map((part) => part.text).join('') }) !== false; } catch { return false; }
   }
 
   /** 一条记忆是什么时候的：今天 21:05 / 昨天 03:10 / 8 天前（11-22）。 */
@@ -557,8 +573,11 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
     // 现在给上当前时间，每条记忆标上今天 / 昨天 / N 天前（代码算好），旧的「这一场」改成「那一场」。
     const now = d.now();
     const clock = new Date(now).toLocaleString('sv-SE').slice(0, 16);
-    let memory = '';
-    try { memory = (journal?.recent(3) ?? []).map((item) => `- ${memoryAge(item.at, now)}：${String(item.text).replace(/^【[^】]*】/, '').replace(/这一场/g, '那一场')}`).join('\n'); } catch {}
+    let memories = [];
+    try { memories = (journal?.recent(3) ?? []).map((item) => `- ${memoryAge(item.at, now)}：${String(item.text).replace(/^【[^】]*】/, '').replace(/这一场/g, '那一场')}`); } catch {}
+    // 2026-11-30：超过 MEMORY_MAX 从最早的整条去掉（原来 slice(0, 1400) 截掉的是最新那条的后半）
+    while (memories.length > 1 && memories.join('\n').length > MEMORY_MAX) memories.shift();
+    const memory = memories.join('\n').slice(0, MEMORY_MAX);
     const during = !END_KINDS.has(event.kind);
     const resting = event.kind === 'break';
     const opening = event.kind === 'start';
@@ -572,7 +591,7 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
       '',
       ...(role.persona ? ['【人设（你就是这个人）】', String(role.persona).slice(0, 3200), ''] : []),
       `现在是 ${clock}。`,
-      ...(memory ? [`【以前几场你看${p}打的（都已结束，不是现在这一场；提到时照前面标的时间说，越早的记得越模糊）】`, memory.slice(0, 1400), ''] : ['']),
+      ...(memory ? [`【以前几场你看${p}打的（都已结束，不是现在这一场；提到时照前面标的时间说，越早的记得越模糊）】`, memory, ''] : ['']),
       '【这次说话的规则】',
       `- 只说一句，不超过 ${maxChars} 个字。${opening ? `这一把刚开始（还在前奏），像开局前那样点评一句这张图：快不快、难不难、你觉得${p}打不打得动。` : resting ? `现在是休息段，${p}手和眼睛都闲着，可以像中场那样点评一句。` : during ? `${p}正在打，手和眼睛都忙着，所以要特别短，像旁边的人随口蹦出来的一声。` : '这一把结束了，可以正常说一句。'}`,
       `- 像真的在看${p}打：可以夸、可以损、可以心疼、可以起哄，按你的性格来；不要每次都夸。`,
