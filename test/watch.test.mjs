@@ -273,10 +273,22 @@ const event = (kind, extra = {}) => ({
   const rest = watch.describeEvent(event('break', { pp: 142, n100: 14, n50: 1 }));
   assert.ok(rest.includes('休息段（打到 50%）') && rest.includes('到现在为止的 pp 是 142（只算已经打过的部分，打完会更高）') && rest.includes('100 有 14 个') && rest.includes('50 有 1 个') && rest.includes('最长 486 连'), rest);
   assert.ok(!watch.describeEvent(event('break', { pp: 0, n100: 3, n50: 0 })).includes('pp'), '读不到 pp 就不提');
-  assert.ok(watch.describeEvent(event('rank-down', { from: 2, to: 3, players: 8, names: ['RIVAL_B'] })).includes('刚被「RIVAL_B」超过了，从第 2 掉到第 3（一共 8 个人）'));
-  assert.ok(watch.describeEvent(event('rank-up', { from: 3, to: 1, players: 8, names: ['RIVAL_A', 'RIVAL_B'] })).includes('刚超过了「RIVAL_A」、「RIVAL_B」，从第 3 升到第 1'));
+  assert.ok(watch.describeEvent(event('rank-down', { from: 2, to: 3, players: 8, names: ['RIVAL_B'] })).includes('刚被「RIVAL_B」超过了，按分数从第 2 掉到第 3（一共 8 个人）'));
+  assert.ok(watch.describeEvent(event('rank-up', { from: 3, to: 1, players: 8, names: ['RIVAL_A', 'RIVAL_B'] })).includes('刚超过了「RIVAL_A」、「RIVAL_B」，按分数从第 3 升到第 1'));
   assert.ok(watch.describeEvent(event('rank-down', { from: 1, to: 2, players: 4, names: [] })).includes('被人超过了'), '说不出是谁也能说');
   assert.ok(!watch.describeEvent(event('finish', { rank: 'A', multi: false, place: null })).includes('多人房'));
+  // 组队赛（2026-11-30）：只和对面比，说两队总分差；队友不当成「超过了谁」；个人赛写明是按分数排的
+  {
+    const team = { margin: -12000, mates: ['MATE'] };
+    const up = watch.describeEvent(event('rank-up', { multi: true, from: 2, to: 1, players: 3, names: ['FOE'], byScore: true, team }));
+    assert.ok(up.includes('组队赛') && up.includes('超过了对面的「FOE」') && up.includes('他这队总分落后对面 12000 分') && !up.includes('第 1') && !up.includes('MATE'), up);
+    const down = watch.describeEvent(event('rank-down', { multi: true, from: 1, to: 2, players: 3, names: ['FOE'], byScore: true, team: { margin: 3000, mates: [] } }));
+    assert.ok(down.includes('被对面的「FOE」超过了') && down.includes('领先对面 3000 分'), down);
+    const fin = watch.describeEvent(event('finish', { rank: 'A', multi: true, place: { rank: 1, players: 3, byScore: true, team: { margin: 0, mates: ['MATE'] } } }));
+    assert.ok(fin.includes('这是多人房的组队赛，他这队总分和对面打平（按分数算）') && !fin.includes('排第'), fin);
+    const solo = watch.describeEvent(event('finish', { rank: 'A', multi: true, place: { rank: 1, players: 4, byScore: true, team: null } }));
+    assert.ok(solo.includes('按分数他排第 1（一共 4 个人）'), solo);
+  }
 }
 
 // ── 2. 假依赖 ────────────────────────────────────────────────────────────────
@@ -508,6 +520,7 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   assert.ok(prompt.system.includes('BPM 是谱面的节拍快慢（不等于连着点的速度'), 'BPM 不等于连点速度');
   assert.ok(prompt.system.includes('SD / PF 是一失误就直接判失败的 mod'), 'SD / PF');
   assert.ok(prompt.system.includes('HD 基本不改星数，HT 是降难度的'), 'HD / HT');
+  assert.ok(prompt.system.includes('给你的名次只按分数排') && prompt.system.includes('组队赛里队友不是对手'), '多人房');
   assert.ok(prompt.system.includes('RX（Relax，自动点、只管瞄）') && prompt.system.includes('别当真本事夸'), 'RX / AP 的规则');
   assert.ok(prompt.system.includes('照上面给的阿拉伯数字写') && prompt.system.includes('不要改写成汉字'), '真机：5.91 星被模型写成「五倍九」');
   assert.ok(prompt.system.includes('AR 10 以下是越低越难') && prompt.system.includes('AR 10 以上才是越高越难') && prompt.system.includes('EZ 这个 mod 名字叫「简单」，实际是增加难度的') && prompt.system.includes('别说成「降难度」') && prompt.system.includes('别拿星数说它简单'), '2026-11-20 用户纠正：EZ 是加难度的；AR 10 以下越低越难');
