@@ -121,5 +121,24 @@ const step = (rig, seconds) => { for (let t = 0; t < seconds; t += 0.016) rig.up
   assert.ok(withDent.dentMesh.alpha > 0.9);
 }
 
+// ── 只给了张嘴叠加图（闭嘴画在脸上、没有 mouth 图层）：叠加图也要挂到头上，排在脸上面、眼睛下面 ────────
+{
+  const rig = await makeRig(manifest([layer('body', 'body', 'body'), layer('face', 'face'), layer('eye', 'eye.white.l')], { mouth: { open: 'art/open.png' } }));
+  assert.equal(rig.mouthMode, 'swap');
+  assert.equal(rig.mouthWrap.parent, rig.head, '张嘴叠加图没挂到头上，永远画不出来');
+  assert.equal(rig.mouthOpenSprite.parent, rig.mouthWrap);
+  const eye = rig.sprites.get('eye');
+  assert.ok(rig.mouthWrap.zIndex > rig.faceIndex && rig.mouthWrap.zIndex < eye.zIndex, `嘴的层级 ${rig.mouthWrap.zIndex}`);
+  rig.setMouthOverride(1);
+  step(rig, 0.5);
+  assert.ok(rig.mouthOpenSprite.alpha > 0.9);
+
+  // 有 mouth 图层时照旧：嘴容器就在那一层
+  const usual = await makeRig(manifest([layer('face', 'face'), layer('mouth', 'mouth'), layer('eye', 'eye.white.l')], { mouth: { open: 'art/open.png' } }));
+  assert.equal(usual.mouthWrap.parent, usual.head);
+  assert.equal(usual.mouthWrap.zIndex, 1);
+  assert.equal(usual.mouthBase.parent, usual.mouthWrap);
+}
+
 fs.rmSync(sandbox, { recursive: true, force: true });
 console.log('rig: ok');

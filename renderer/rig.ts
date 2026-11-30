@@ -7,6 +7,7 @@
  *   2026-11-30 起修了几处上游的 bug（各处有注释，测试在 test/rig.test.mjs）：
  *   - 没写 tailPivot 时尾巴往上飘半个画布
  *   - mouth.warp 的脸颊形变从来没被调用
+ *   - 没有 mouth 图层时 mouth.open 的张嘴叠加图没挂到舞台上
  */
 import { Application, Container, Sprite, Texture, ImageSource, MeshSimple } from 'pixi.js';
 
@@ -477,6 +478,13 @@ export class PetRig {
         this.mouthOpenCover.zIndex = 1;
         this.mouthOpenCover.alpha = 0;
         this.mouthWrap.addChild(this.mouthOpenCover);
+      }
+      // 闭嘴画在脸上、没有 mouth 图层时，嘴容器在图层循环里没挂上去，叠加图永远画不出来（2026-11-30）。
+      // 补挂到头上：有脸就紧贴在脸上面（眼睛、眉毛之下），没脸就放在头部最上面。
+      if (!this.mouthWrap.parent) {
+        const top = Math.max(0, ...this.head.children.map((c) => c.zIndex));
+        this.mouthWrap.zIndex = this.faceIndex >= 0 ? this.faceIndex + 0.5 : top + 0.5;
+        this.head.addChild(this.mouthWrap);
       }
       // 原嘴图在最底层
       if (this.mouthBase) this.mouthBase.zIndex = 0;
