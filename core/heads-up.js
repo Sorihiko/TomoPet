@@ -288,6 +288,14 @@ export function createHeadsUp({ config, tts = null, overlay = null, pet = null, 
       if (plan) plan.fired.clear();
       live = { t: 0, at: 0, moving: false };
     }
+    // 已经死了（tosu 的 play.failed）：失败画面里音乐慢慢停、live 还往前走，别再报后面那段（复核，2026-11-30）。
+    // 多人房死了照样接着打（音乐不停），照报；NoFail 血空了 failed 也不会是 true。
+    if (snap.play?.failed === true && !run?.multi) {
+      active = false;
+      blockedWhy = 'failed';
+      if (timer) { d.clearTimeout(timer); timer = null; }
+      return;
+    }
     blockedWhy = run?.replay || (snap.player && snap.me && snap.player !== snap.me) ? 'replay' : '';
     active = !blockedWhy;
     const t = Number(map.timeLive) || 0;

@@ -143,7 +143,7 @@ function rig({ mode = 'voice', tts = true, readFile = () => MAP_TEXT, fetchText 
   const snap = (state, live, extra = {}) => ({
     state, me: 'ME', player: extra.player !== undefined ? extra.player : state === 'play' ? 'ME' : '',
     map: { key: MD5, title: 'T', version: 'V', rate: 1, cs: 4, timeLive: live, songsDir: 'D:/osu!/Songs', file: '1 a/b.osu', ...extra.map },
-    play: { mods: extra.mods || '', hp: extra.hp ?? 200, score: extra.score ?? 0 },
+    play: { mods: extra.mods || '', hp: extra.hp ?? 200, score: extra.score ?? 0, ...(extra.failed !== undefined ? { failed: extra.failed } : {}) },
     graph: extra.graph || null,
   });
   const tick = async () => { await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0)); };
@@ -239,6 +239,29 @@ function rig({ mode = 'voice', tts = true, readFile = () => MAP_TEXT, fetchText 
     assert.equal(r.calls.overlay.length, 1, why);
     assert.equal(r.h.status().blocked, null, why);
   }
+}
+
+{
+  // 死了（2026-11-30 复核）：失败画面里音乐慢慢停、live 还往前走一会儿，不报后面那段；重来照报。多人房死了接着打，照报。
+  const r = rig();
+  r.h.onFrame(r.snap('select', 0), null);
+  await r.tick();
+  await r.h.prepareVoices();
+  r.play(20000, 22000);
+  r.play(22150, 23600, { failed: true, hp: 0 });
+  assert.equal(r.calls.overlay.length + r.calls.counterSay.length + r.calls.petSpeak.length, 0, '死了还在慢慢走：不报');
+  assert.equal(r.h.status().blocked, 'failed');
+  assert.equal(r.h.quiet(), false);
+  r.play(0, 23300, { failed: false });
+  assert.equal(r.calls.overlay.length, 1, '重来：照报');
+  assert.equal(r.h.status().blocked, null);
+  const multi = rig();
+  multi.h.onFrame(multi.snap('select', 0), null);
+  await multi.tick();
+  await multi.h.prepareVoices();
+  multi.play(20000, 22000, {}, { replay: false, multi: true });
+  multi.play(22150, 23300, { failed: true, hp: 0 }, { replay: false, multi: true });
+  assert.equal(multi.calls.overlay.length, 1, '多人房死了接着打：照报');
 }
 
 {
