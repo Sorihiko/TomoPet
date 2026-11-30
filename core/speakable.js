@@ -11,6 +11,8 @@
  *   4.8     → 4点八             （小数部分逐位写成汉字：给数字的话「3点14159」可能被念成「三点一万四千……」）
  *   6个     → 六个              （数字紧跟「个」写成汉字；2个 → 两个）
  *   998 combo → 九百九十八 combo（连击数同理，「998 连」也是；免得被念成「九九八」）
+ *   211pp / 29 miss / 99acc / 240 BPM → 二百一十一pp / 二十九 miss / ……（单位不动）；412x → 四百一十二连
+ *   1135/1146连 → 一千一百三十五连，满连一千一百四十六
  *
  * 「个」那条（2026-11-20，用户：「6个miss就溜」她读成了「6，miss就溜」）：
  * 送去合成的原文就是「6个miss就溜」，是合成那一侧把「数字 + 个 + 英文」里的「个」吞了、还停了一下。
@@ -56,18 +58,39 @@ export function speakableText(text) {
       const [whole, ...rest] = match.split(/[.．]/);
       return [whole, ...rest.map((part) => part.replace(/\d/g, (d) => DIGIT_WORDS[Number(d)]))].join('点');
     })
+    // 「1135/1146连」（2026-11-30）：原来只换后半截，成了「1135/一千一百四十六连」，斜杠再被吞就两个数糊成一串。
+    // 两半一起换。后面跟连击单位的念「A连，满连B」；光秃秃的大数念「A，一共B」。
+    // 光秃秃的只认两边都至少三位、后面不跟英文的：11/30 这种日期、250/300pp 都不碰。
+    .replace(/(?<![\d.．A-Za-z])(?<!\d[,，])(?<!\d\s*[\/／]\s*)(\d{1,8})\s*[\/／]\s*(\d{1,8})(\s*)(连击|连|combo|x(?![A-Za-z\d]))/gi, (match, a, b, space, unit) => {
+      const [wa, wb] = [chineseNumber(Number(a)), chineseNumber(Number(b))];
+      return wa && wb ? `${wa}${space}${/^x$/i.test(unit) ? '连' : unit}，满连${wb}` : match;
+    })
+    .replace(/(?<![\d.．A-Za-z])(?<!\d[,，])(?<!\d\s*[\/／]\s*)(\d{3,8})\s*[\/／]\s*(\d{3,8})(?![\d.．]|\s*[\/／A-Za-z])/g, (match, a, b) => {
+      const [wa, wb] = [chineseNumber(Number(a)), chineseNumber(Number(b))];
+      return wa && wb ? `${wa}，一共${wb}` : match;
+    })
     // 数字紧跟「个」（中间可以有空格）：写成汉字。2 个 → 两个（「二个」不是这么说的）；但「第2个」是第二个。
     // 前面是「数字+逗号」的也不动：那是别人家的一段数字（1，024个），只换后半截会念错；光一个逗号（可惜，2个）照换。
-    .replace(/(?<![\d.．])(?<!\d[,，])(\d{1,8})\s*个/g, (match, digits, offset, all) => {
+    // 前面是「数字/」的同理（3/5个）。
+    .replace(/(?<![\d.．])(?<!\d[,，])(?<!\d\s*[\/／]\s*)(\d{1,8})\s*个/g, (match, digits, offset, all) => {
       const n = Number(digits);
       const ordinal = /第\s*$/.test(all.slice(Math.max(0, offset - 3), offset));
       const words = n === 2 && !ordinal ? '两' : chineseNumber(n);
       return words ? `${words}个` : match;
     })
     // 连击数（998 combo / 998 连）：写成汉字，免得被念成「九九八」（2026-11-20 用户：「应该是 998 combo 断了，不是九九八断了」）。
-    .replace(/(?<![\d.．])(?<!\d[,，])(\d{1,8})(\s*)(combo|连)/gi, (match, digits, space, unit) => {
+    .replace(/(?<![\d.．])(?<!\d[,，])(?<!\d\s*[\/／]\s*)(\d{1,8})(\s*)(combo|连)/gi, (match, digits, space, unit) => {
       const words = chineseNumber(Number(digits));
       return words ? `${words}${space}${unit}` : match;
+    })
+    // 数字 + pp / acc / BPM / miss / x（2026-11-30）：「211pp」「29 miss」和「998 combo」一样会被逐位念，也写成汉字。
+    // 单位原样留着（玩家就念字母：二百一十一 pp）；只有 x 改成「连」（412x 就是 412 连）。
+    // x 要两位以上、后面不跟字母数字：2x、1920x1080 不是连击。
+    .replace(/(?<![\d.．A-Za-z])(?<!\d[,，])(?<!\d\s*[\/／]\s*)(\d{1,8})(\s*)(pp|acc|bpm|miss(?:es)?|x)(?![A-Za-z\d])/gi, (match, digits, space, unit) => {
+      const isX = /^x$/i.test(unit);
+      if (isX && digits.length < 2) return match;
+      const words = chineseNumber(Number(digits));
+      return words ? `${words}${space}${isX ? '连' : unit}` : match;
     });
 }
 

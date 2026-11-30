@@ -21,7 +21,7 @@ const expectCode = async (promise, code) => assert.rejects(promise, (error) => {
   assert.equal(speakableText('版本 0.8.9'), '版本 0点八点九');
   assert.equal(speakableText('圆周率 3.14159'), '圆周率 3点一四一五九');
   // 不该动的。
-  for (const same of ['连击 486', '打完了。', 'A.B', '12:75', '240 BPM']) assert.equal(speakableText(same), same);
+  for (const same of ['连击 486', '打完了。', 'A.B', '12:75']) assert.equal(speakableText(same), same);
   // 多音字「还」不再换成同音字（2026-11-22 用户：「还就用还吧，别搞什么骸了」）：原样送去合成。
   for (const same of ['还行', '还差一点', '还给你', '钱还没还。']) assert.equal(speakableText(same), same, same);
   assert.equal(speakableText('还有 3 个 miss'), '还有 三个 miss');
@@ -55,6 +55,25 @@ const expectCode = async (promise, code) => assert.rejects(promise, (error) => {
   assert.equal(speakableText('可惜,998连'), '可惜,九百九十八连');
   assert.equal(speakableText('可惜，1,024 combo断了'), '可惜，一千零二十四 combo断了');
   assert.equal(speakableText('断了,1,000个'), '断了,一千个');
+  // pp / x / miss / acc / BPM 前面的数、「a/b连」（2026-11-30）：原来不换，或者只换后半截（「1135/一千一百四十六连」）。
+  assert.equal(speakableText('211pp到手'), '二百一十一pp到手');
+  assert.equal(speakableText('这把 211 PP'), '这把 二百一十一 PP');
+  assert.equal(speakableText('412x断了'), '四百一十二连断了');
+  assert.equal(speakableText('29 miss还能A'), '二十九 miss还能A');
+  assert.equal(speakableText('3 misses'), '三 misses');
+  assert.equal(speakableText('99acc 稳住'), '九十九acc 稳住');
+  assert.equal(speakableText('240 BPM 好快'), '二百四十 BPM 好快');
+  assert.equal(speakableText('99.5acc'), '99点五acc', '小数照旧');
+  assert.equal(speakableText('97.42%acc'), '百分之97点四二acc');
+  assert.equal(speakableText('1135/1146连，差一点'), '一千一百三十五连，满连一千一百四十六，差一点');
+  assert.equal(speakableText('1135 / 1146 combo'), '一千一百三十五 combo，满连一千一百四十六');
+  assert.equal(speakableText('1135/1146x'), '一千一百三十五连，满连一千一百四十六');
+  assert.equal(speakableText('最大连击 1135 / 1146'), '最大连击 一千一百三十五，一共一千一百四十六');
+  // 不该动的：日期、分数、倍速、分辨率、大小写字母混着的、只能换半截的。
+  for (const same of ['11/30 打的', '3/5个', '2x 速度', '1920x1080', 'DT10x', 'v2pp', '250/300pp', 'SS FC HDDT 也行']) {
+    assert.equal(speakableText(same), same, same);
+  }
+  assert.equal(speakableText('5.91 星'), '5点九一 星');
 }
 {
   const cases = [[0, '零'], [1, '一'], [10, '十'], [11, '十一'], [20, '二十'], [105, '一百零五'], [110, '一百一十'], [1000, '一千'], [1005, '一千零五'], [1050, '一千零五十'], [10000, '一万'], [10001, '一万零一'], [10100, '一万零一百'], [21000, '二万一千'], [110000, '十一万'], [1234567, '一百二十三万四千五百六十七'], [99999999, '九千九百九十九万九千九百九十九']];
