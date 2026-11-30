@@ -461,8 +461,10 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
     } else if (!ending && song.said >= wcfg.perSongMax) return 'per-song-max';
     // 难段前后（难段预告开着时）：打图中途的点评先别说。
     if (!ending && event.kind !== 'start' && event.kind !== 'break' && safe(() => headsUp.quiet(now), false)) return 'heads-up-quiet';
-    const gap = ending || event.kind === 'start' ? 6000 : event.kind === 'break' ? BREAK_GAP_MS : wcfg.minGapSec * 1000;
-    if (now - lastSaidAt < gap) return 'too-soon';
+    // 结束那一句一定说，不看间隔（2026-11-30：断连那句刚说完几秒就失败 / 打完，原来这句会被当成「太密了」丢掉）。
+    // 模型写这一句本来就要几秒，和上一句自然隔开；上一句还在写时结束的事也是排着、说完马上接着说。
+    const gap = event.kind === 'start' ? 6000 : event.kind === 'break' ? BREAK_GAP_MS : wcfg.minGapSec * 1000;
+    if (!ending && now - lastSaidAt < gap) return 'too-soon';
     if (saidToday(now) >= wcfg.dailyLimit) return 'daily-limit';
     return null;
   }

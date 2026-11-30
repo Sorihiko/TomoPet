@@ -398,10 +398,10 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   assert.equal((await service.handleEvent(event('combo', { at: state.clock, mark: 500 }))).said, true);
   state.clock += 41_000;
   assert.equal((await service.handleEvent(event('combo-break', { at: state.clock, lostCombo: 400 }))).said, true, '开局那句不占每首的名额');
-  state.clock += 41_000;
+  state.clock += 1000;
   assert.deepEqual(await service.handleEvent(event('combo-break', { at: state.clock, lostCombo: 600 })), { said: false, reason: 'per-song-max' }, '一首歌的过程中最多三句');
-  // 结束那一句不受间隔和每首上限的限制。
-  state.clock += 7000;
+  // 结束那一句不受间隔和每首上限的限制：上一句刚说完一秒就失败了也要说。
+  state.clock += 1000;
   assert.equal((await service.handleEvent(event('fail', { at: state.clock }))).said, true);
   assert.equal(service.status().plays[0].result, 'fail');
   state.clock += 100_000;
