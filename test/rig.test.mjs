@@ -93,5 +93,33 @@ const step = (rig, seconds) => { for (let t = 0; t < seconds; t += 0.016) rig.up
   assert.ok(Math.abs(given.tailWrap.y - 700) < 1e-9);
 }
 
+// ── 元气皮肤（mouth.warp）：说话时脸颊网格真的往里瘪，闭嘴后回原样；阴影网格跟着一起变形 ──────────
+{
+  const warp = { cheeks: [{ cx: 440, cy: 460, rx: 60, ry: 60, dx: 14, dy: -4 }] };
+  const moved = (rig) => {
+    let max = 0;
+    for (let i = 0; i < rig.faceBase.length; i += 1) max = Math.max(max, Math.abs(rig.faceMesh.vertices[i] - rig.faceBase[i]));
+    return max;
+  };
+  const rig = await makeRig(manifest([layer('face', 'face'), layer('eye', 'eye.white.l')], { mouth: { warp } }));
+  assert.equal(rig.mouthMode, 'dent');
+  assert.notEqual(rig.faceMesh.vertices, rig.faceBase, '网格顶点要是一份拷贝，不能直接改 faceBase');
+  step(rig, 0.2);
+  assert.equal(moved(rig), 0);
+  rig.setMouthOverride(1);
+  step(rig, 0.5);
+  assert.ok(moved(rig) > 10, `张嘴时脸颊没动（最大位移 ${moved(rig)}）`);
+  rig.setMouthOverride(null);
+  step(rig, 3);
+  assert.equal(moved(rig), 0, '闭嘴后网格要回原样');
+
+  const withDent = await makeRig(manifest([layer('face', 'face')], { mouth: { warp, dent: 'art/dent.png' } }));
+  withDent.setMouthOverride(1);
+  step(withDent, 0.5);
+  assert.ok(moved(withDent) > 10);
+  assert.deepEqual(Array.from(withDent.dentMesh.vertices), Array.from(withDent.faceMesh.vertices), '阴影网格要跟脸一起变形');
+  assert.ok(withDent.dentMesh.alpha > 0.9);
+}
+
 fs.rmSync(sandbox, { recursive: true, force: true });
 console.log('rig: ok');

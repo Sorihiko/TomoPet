@@ -6,6 +6,7 @@
  *   最早是从本机 feiyu-pet 0.2.3 安装包的 source map 还原出来的。
  *   2026-11-30 起修了几处上游的 bug（各处有注释，测试在 test/rig.test.mjs）：
  *   - 没写 tailPivot 时尾巴往上飘半个画布
+ *   - mouth.warp 的脸颊形变从来没被调用
  */
 import { Application, Container, Sprite, Texture, ImageSource, MeshSimple } from 'pixi.js';
 
@@ -276,6 +277,8 @@ export class PetRig {
   faceBase?: Float32Array;
   dentMesh?: MeshSimple;
   faceIndex = -1;
+  /** 脸部网格当前是不是变过形（闭嘴时只需要复原一次） */
+  faceWarped = false;
 
   /** 嘴部节点（新 mouth 配置用） */
   mouthBase?: Sprite;
@@ -911,6 +914,8 @@ export class PetRig {
     if (this.mouthBase && m.hideBase) this.mouthBase.alpha = 1 - clamp(open * 8, 0, 1);
 
     if (this.dentMesh) this.dentMesh.alpha = clamp(open * (m.dentStrength ?? 1), 0, 1);
+    // 上游定义了脸颊形变却没人调用，mouth.warp 的皮肤说话时脸完全不动（2026-11-30）
+    this.updateFaceWarp(open);
   }
 
   /** 元气皮肤：只把脸颊的局部往内收，下巴和下颌线保持不动 */
@@ -924,6 +929,9 @@ export class PetRig {
     if (!v || v.length !== base.length) return;
 
     if (open <= 0.0001) {
+      // 现在每帧都会走到这里：已经是原样就不用再拷一遍 9409 个顶点
+      if (!this.faceWarped) return;
+      this.faceWarped = false;
       v.set(base);
       if (this.dentMesh) {
         const dv = this.dentMesh.vertices;
@@ -932,6 +940,7 @@ export class PetRig {
       return;
     }
 
+    this.faceWarped = true;
     if (w.cheeks && w.cheeks.length) {
       this.applyCheekWarp(mesh, base, w.cheeks, open, w);
     } else {
