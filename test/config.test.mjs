@@ -157,5 +157,23 @@ assert.ok(!store.dataDir().includes('.dsh'), '不碰 ~/.dsh');
   assert.equal(normalizeConfig({ watch: { headsUpMax: 99 } }).watch.headsUpMax, 8, '次数超了收到上限');
 }
 
+// config.json 坏了 save 就抛 config.unreadable（2026-11-30）：主进程里直接调 save 的地方都得接住，不然点托盘勾选框就弹报错框。
+// main.js 跑不了 node 测试，钉源码：configStore.save 只在 saveConfig 的 try 里出现一次，托盘开关和记位置都走 saveConfig。
+{
+  const broken = createConfigStore();
+  fs.writeFileSync(CONFIG_FILE(), '{ 坏了', 'utf8');
+  assert.throws(() => broken.save({ watch: { enabled: false } }), (e) => e.code === 'config.unreadable');
+  fs.rmSync(CONFIG_FILE(), { force: true });
+
+  const main = fs.readFileSync(new URL('../app/main.js', import.meta.url), 'utf8');
+  const saves = main.split('\n').filter((line) => line.includes('configStore.save('));
+  assert.equal(saves.length, 1, 'main.js 里只有 saveConfig 一处直接调 configStore.save');
+  assert.match(saves[0], /try \{ configStore\.save\(patch\); return null; \} catch \(error\) \{/, '那一处包在 try 里');
+  assert.match(main, /label: '看你打 osu!'[^\n]*click: \(item\) => \{ if \(!saveConfig\(/, '托盘「看你打 osu!」走 saveConfig');
+  assert.match(main, /label: '显示角色'[^\n]*click: \(item\) => \{ if \(!saveConfig\(/, '托盘「显示角色」走 saveConfig');
+  assert.match(main, /savePosition: \(patch\) => \{ const error = saveConfig\(/, '记位置 / 大小 / 隐藏走 saveConfig');
+  assert.match(main, /const saveConfig = [\s\S]*?catch \(error\) \{[\s\S]*?log\(`\[app\] \$\{what\}：保存设置失败：`[\s\S]*?refreshTray\(\);/, '失败记日志、托盘重画');
+}
+
 fs.rmSync(sandbox, { recursive: true, force: true });
 console.log('config: ok');

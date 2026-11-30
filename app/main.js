@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createConfigStore, safeStorageBox } from '../core/config.js';
-import { dataDir, dataPath, setDataDir } from '../core/store.js';
+import { dataDir, dataPath, failureOf, setDataDir } from '../core/store.js';
 import { ORIGIN, SCHEME, resolveLocalUrl } from '../core/local-files.js';
 import { createLlm } from '../core/llm.js';
 import { createTts } from '../core/tts.js';
@@ -131,7 +131,8 @@ async function main() {
   const pet = createPetWindow({
     electron: { BrowserWindow, screen, Menu },
     config: () => cfg().pet,
-    savePosition: (patch) => { configStore.save({ pet: patch }); refreshTray(); },
+    // 失败照样抛回去：pet-window 那边各自接住（拖动 / 缩放记不上就不动）。「隐藏角色」是用户点的，托盘冒一句。
+    savePosition: (patch) => { const error = saveConfig({ pet: patch }, 'enabled' in patch ? '隐藏角色' : '记角色位置 / 大小', { tell: 'enabled' in patch }); if (error) throw error; refreshTray(); },
     resolveSkin: skins.resolveSkin,
     pageUrl: `${ORIGIN}/app/pet/index.html`,
     preload: path.join(HERE, 'pet', 'preload.cjs'),
@@ -173,6 +174,18 @@ async function main() {
   // 自动更新（core/updater.js）：GitHub Releases 有新版本时提示，一键下载、退出、盖文件、重开。走 electron 的 net（系统代理）。
   // 自检时不查（不连网）。有新版本时托盘菜单多一条，Windows 右下角冒一次提示。
   let tray = null;
+  // 改设置都走这里：失败（最常见是 config.json 坏了 → config.unreadable，save 不肯写）不能在主进程里抛出去——托盘点击里抛 = 弹报错框。
+  // 记日志，托盘菜单按真实的设置重画（勾选框退回去）；用户自己点的（tell）再在托盘冒一句说清楚。
+  // 设置窗口的「下一步」不报 config.json 坏了（打开它也看不到），所以不开设置窗口。成功返回 null，失败返回那个错误。
+  const saveConfig = (patch, what, { tell = false } = {}) => {
+    try { configStore.save(patch); return null; } catch (error) {
+      const failure = failureOf(error);
+      log(`[app] ${what}：保存设置失败：`, failure.code, failure.error, failure.hint);
+      refreshTray();
+      if (tell && tray) { try { tray.displayBalloon({ title: `${APP_NAME} 没改成：${what}`, content: `${failure.error}。${failure.hint}`, iconType: 'warning' }); } catch {} }
+      return error;
+    }
+  };
   let notifiedVersion = '';
   let lastPhase = null;
   const updater = createUpdater({
@@ -256,8 +269,8 @@ async function main() {
       ...updateItems,
       { label: '打开设置', click: () => openSettings() },
       { type: 'separator' },
-      { label: '看你打 osu!', type: 'checkbox', checked: now.watch.enabled, click: (item) => { configStore.save({ watch: { enabled: item.checked } }); onConfigChanged(); } },
-      { label: '显示角色', type: 'checkbox', checked: now.pet.enabled, click: (item) => { configStore.save({ pet: { enabled: item.checked } }); onConfigChanged(); } },
+      { label: '看你打 osu!', type: 'checkbox', checked: now.watch.enabled, click: (item) => { if (!saveConfig({ watch: { enabled: item.checked } }, '开关「看你打 osu!」', { tell: true })) onConfigChanged(); } },
+      { label: '显示角色', type: 'checkbox', checked: now.pet.enabled, click: (item) => { if (!saveConfig({ pet: { enabled: item.checked } }, '开关「显示角色」', { tell: true })) onConfigChanged(); } },
       { label: '角色回到右下角', enabled: now.pet.enabled, click: () => pet.recenter() },
       { type: 'separator' },
       { label: '让她说一句试试', click: () => { api.call('watch.test').then((result) => { if (!result.ok) { openSettings(); } }); } },
