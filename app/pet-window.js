@@ -183,8 +183,14 @@ export function createPetWindow({ electron, config, savePosition = () => {}, res
       const size = sizeFor(skin.manifest, cfg.scale, hudOn(cfg), curveOn(cfg), hudLayout(cfg));
       const [x, y] = win.getPosition();
       const [w, h] = win.getSize();
-      win.setBounds({ x: x + Math.round((w - size.width) / 2), y: y + h - size.height, ...size });
+      const nx = x + Math.round((w - size.width) / 2);
+      const ny = y + h - size.height;
+      win.setBounds({ x: nx, y: ny, ...size });
       loaded.scale = cfg.scale;
+      // 存过位置的话新的左上角也记下（2026-11-30 复核：只记了大小，重开窗口按旧左上角摆，脚跑到屏幕外面）；没存过就还是默认右下角
+      if (typeof cfg.x === 'number' && typeof cfg.y === 'number') {
+        try { savePosition({ x: nx, y: ny }); } catch (error) { log('[pet] 记位置失败：', String(error?.message ?? error).slice(0, 100)); }
+      }
       // 先告诉页面新的脚下留白，再换缩放（页面 layout 时要扣掉留白）
       if (ready && loaded.hud) win.webContents.send('pet:footroom', footroomFor(skin.manifest, cfg.scale, true, loaded.curve, loaded.hudLayout));
       if (ready) win.webContents.send('pet:scale', cfg.scale);

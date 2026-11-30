@@ -333,4 +333,28 @@ function fakeElectron({ loadFails = false, cursor = { x: 500, y: 500 } } = {}) {
   assert.ok(page.includes('dist/pet-renderer.js') && page.includes('id="bubble"') && page.includes('id="err"'));
 }
 
+// ── 桌面角色：拖过位置以后改大小（2026-11-30 复核）─────────────────────────
+{
+  const e = fakeElectron();
+  const cfg = { enabled: true, skin: 'a', scale: 0.4, hud: false, x: 1000, y: 600 };
+  const skins = { a: { ok: true, id: 'a', manifest: { canvas: { w: 512, h: 512 } } }, b: { ok: true, id: 'b', manifest: { canvas: { w: 512, h: 512 } } } };
+  const pet = createPetWindow({ electron: e, config: () => ({ ...cfg }), savePosition: (patch) => Object.assign(cfg, patch), resolveSkin: (id) => skins[id], pageUrl: 'x', preload: 'p' });
+  pet.sync();
+  e.windows[0].finishLoad();
+  const feet = e.windows[0].bounds.y + e.windows[0].bounds.height;
+  assert.equal(pet.zoom(5), 0.64);
+  const grown = { ...e.windows[0].bounds };
+  assert.equal(grown.y + grown.height, feet, '改大小时脚底不动');
+  assert.deepEqual([cfg.x, cfg.y], [grown.x, grown.y], '新的左上角记进设置');
+  // 换皮肤（重开窗口）：还在原来那个地方，脚没跑
+  cfg.skin = 'b';
+  pet.sync();
+  assert.deepEqual([e.windows[1].options.x, e.windows[1].options.y + e.windows[1].options.height], [grown.x, feet]);
+  // 没存过位置（默认右下角）：改大小不把位置写进设置
+  cfg.x = null; cfg.y = null;
+  pet.zoom(-1);
+  assert.deepEqual([cfg.x, cfg.y], [null, null]);
+  pet.destroy();
+}
+
 console.log('windows: ok');
