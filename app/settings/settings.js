@@ -212,6 +212,12 @@
     'update.install': () => ['开始下载新版本', '下载完程序会退出，装好后自己重新打开。'],
     'pet.recenter': (r) => (r.moved ? ['回去了', ''] : ['桌面角色没开着', '先在「角色」里打开「在桌面上显示角色」。']),
   };
+  // 按钮按完放开。更新那两个按钮能不能点由 renderUpdate 照更新状态定：放开后再照一遍
+  // （2026-11-30：点「更新」返回时已经在下载，这里一放开又能点了，再点一下弹出「正在更新」的红色提示）
+  function releaseButton(button) {
+    button.disabled = false;
+    if ((button.id === 'update-install' || button.id === 'update-check') && latest && latest.app) renderUpdate(latest.app.update);
+  }
   document.addEventListener('click', async (event) => {
     const button = event.target.closest('button, a');
     if (!button) return;
@@ -224,7 +230,7 @@
         const message = result.ok && DONE[data.call] ? DONE[data.call](result) : null;
         if (message) toast(message[0], { detail: message[1] || '' });
       } finally {
-        button.disabled = false;
+        releaseButton(button);
       }
     } else if (data.replay) {
       // 「她最近说的」：再听一遍那句

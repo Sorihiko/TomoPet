@@ -206,4 +206,29 @@ const el = new Function('document', `${pick('el')}\nreturn el;`)(fakeDocument);
   assert.equal(select.value, 'voc_b');
 }
 
+// 点「更新到 x.y.z」：返回时已经在下载，按钮放开后还是点不了（不然再点一下弹「正在更新」的红色提示）
+{
+  assert.ok(/const result = await call\(data\.call\);[\s\S]*?\} finally \{\s*releaseButton\(button\);\s*\}/.test(js), 'data-call 按钮按完走 releaseButton');
+  const nodes = { '#update-info': new FakeNode('div'), '#update-install': new FakeNode('button'), '#update-notes': new FakeNode('a'), '#update-check': new FakeNode('button') };
+  nodes['#update-install'].id = 'update-install';
+  nodes['#update-check'].id = 'update-check';
+  const state = { latest: null };
+  const releaseButton = new Function('$', 'state', `${pick('renderUpdate')}\n${pick('releaseButton').replace(/\blatest\b/g, 'state.latest')}\nreturn releaseButton;`)((s) => nodes[s], state);
+  const update = { current: '1.0.0', phase: 'downloading', progress: { received: 0, total: 1048576 }, available: true, canInstall: true, latest: { version: '1.2.3', hasAsset: true, pageUrl: 'https://example.invalid/r' } };
+  state.latest = { app: { update } };
+  for (const id of ['#update-install', '#update-check']) {
+    nodes[id].disabled = true;
+    releaseButton(nodes[id]);
+    assert.equal(nodes[id].disabled, true, `${id}：正在下载，放开后还是点不了`);
+  }
+  state.latest = { app: { update: { ...update, phase: null, progress: null } } };
+  releaseButton(nodes['#update-install']);
+  assert.equal(nodes['#update-install'].disabled, false, '没在更新：能点');
+  const other = new FakeNode('button');
+  other.disabled = true;
+  state.latest = { app: { update } };
+  releaseButton(other);
+  assert.equal(other.disabled, false, '别的按钮照常放开');
+}
+
 console.log('settings-page: ok');
