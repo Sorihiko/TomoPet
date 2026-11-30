@@ -37,8 +37,10 @@
     } else {
       setTimeout(() => box.remove(), 3200);
     }
-    $('#toasts').append(box);
-    while ($('#toasts').children.length > 4) $('#toasts').firstChild.remove();
+    const host = $('#toasts');
+    host.append(box);
+    // 多了先挤掉最早的成功提示；红色的要等人点「知道了」，全是红色时才挤掉最早的（2026-11-30：连着几个「已保存」把没看的错误挤没了）
+    while (host.children.length > 4) ([...host.children].find((node) => !node.classList.contains('error')) || host.children[0]).remove();
   }
   const showFailure = (result) => toast(result.error || '没成功', { detail: result.hint || '', code: result.code || '', error: true });
 

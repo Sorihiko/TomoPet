@@ -231,4 +231,16 @@ const el = new Function('document', `${pick('el')}\nreturn el;`)(fakeDocument);
   assert.equal(other.disabled, false, '别的按钮照常放开');
 }
 
+// 提示最多 4 条：先挤掉成功的，红色的（要手动关）留着
+{
+  const host = new FakeNode('div');
+  const toast = new Function('$', 'el', 'setTimeout', `${pick('toast')}\nreturn toast;`)(() => host, el, () => {});
+  const titles = () => host.children.map((node) => node.children[0].textContent);
+  toast('模型没通', { detail: '看看 Key', code: 'llm.auth', error: true });
+  for (let i = 1; i <= 5; i += 1) toast(`已保存 ${i}`);
+  assert.deepEqual(titles(), ['模型没通', '已保存 3', '已保存 4', '已保存 5'], '连着几个「已保存」挤不掉没看的错误');
+  for (let i = 1; i <= 5; i += 1) toast(`错 ${i}`, { error: true });
+  assert.deepEqual(titles(), ['错 2', '错 3', '错 4', '错 5'], '全是红色时挤掉最早的');
+}
+
 console.log('settings-page: ok');
