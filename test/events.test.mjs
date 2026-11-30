@@ -103,6 +103,43 @@ import { MAP, frame, kinds } from './fixtures.mjs';
   assert.deepEqual([kinds(fail), fail[0].retries, fail[0].miss, Math.round(fail[0].progress * 100)], [['fail'], 2, 20, 54]);
 }
 {
+  // 看自己的回放：打图的人就是自己，名字认不出来；打完时分数和刚才那把一分不差，算回放（不再说、不再记）。
+  const tracker = createOsuTracker();
+  const feed = (options, now) => tracker.feed(normalizeSnapshot(frame(options)), now);
+  const RESULTS = { score: 903_456, accuracy: 97.1, hits: { 0: 3 }, maxCombo: 412, rank: 'A', pp: { current: 180 } };
+  const playOnce = (at, last, results) => {
+    feed({ time: 0 }, at);
+    feed({ time: 50_000, score: 400_000, combo: 300, acc: 97.5 }, at + 1);
+    feed({ time: 100_900, score: last, combo: 412, maxCombo: 412, miss: 3, acc: 97.1 }, at + 2);
+    return feed({ state: 7, time: 101_500, results }, at + 3);
+  };
+  const first = playOnce(0, 900_000, RESULTS);
+  assert.deepEqual([kinds(first), first[0].replay], [['finish'], false]);
+  // 结算界面上点「看回放」：最后一帧落在别的位置，但结算的分数一样。
+  const watched = playOnce(10, 902_000, RESULTS);
+  assert.deepEqual([kinds(watched), watched[0].replay], [['finish'], true], '自己的回放');
+  // 在结算界面点重开、又打了一遍：分数不一样，是真的打。
+  const again = playOnce(20, 880_000, { ...RESULTS, score: 884_120 });
+  assert.deepEqual([kinds(again), again[0].replay], [['finish'], false]);
+  // 没等到结算界面的数（打到结尾直接回选歌）也认得出：最后一帧的分数一样。
+  const quick = createOsuTracker();
+  for (const at of [0, 10]) {
+    quick.feed(normalizeSnapshot(frame({ time: 0 })), at);
+    quick.feed(normalizeSnapshot(frame({ time: 100_500, score: 777_777, combo: 400, maxCombo: 400, acc: 96 })), at + 1);
+    const [done] = quick.feed(normalizeSnapshot(frame({ state: 5 })), at + 2);
+    assert.deepEqual([done.kind, done.replay], ['finish', at === 10], `第 ${at / 10 + 1} 遍`);
+  }
+  // 别的图上同样的分数不算。
+  const other = createOsuTracker();
+  other.feed(normalizeSnapshot(frame({ time: 0 })), 0);
+  other.feed(normalizeSnapshot(frame({ time: 100_500, score: 777_777, combo: 400, maxCombo: 400 })), 1);
+  other.feed(normalizeSnapshot(frame({ state: 5 })), 2);
+  const OTHER = { ...MAP, checksum: 'other' };
+  other.feed(normalizeSnapshot(frame({ time: 0, map: OTHER })), 3);
+  other.feed(normalizeSnapshot(frame({ time: 100_500, map: OTHER, score: 777_777, combo: 400, maxCombo: 400 })), 4);
+  assert.equal(other.feed(normalizeSnapshot(frame({ state: 5, map: OTHER })), 5)[0].replay, false);
+}
+{
   // 失败画面上直接点重开（stable 的失败画面还是「打图」界面）：先报失败，再报重开。
   const tracker = createOsuTracker();
   const feed = (options, now) => tracker.feed(normalizeSnapshot(frame(options)), now);

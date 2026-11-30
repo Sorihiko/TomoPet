@@ -163,6 +163,9 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
   // 进打图界面之前最后待过的界面是不是多人房：是的话这一把算多人（左边那列是同房的人，名次才有意义）。
   let fromMulti = false;
   let run = null;
+  // 最近打完的几把（图 + 最后的分数）。看自己的回放时打图的人就是自己，名字认不出来；
+  // 回放会一分不差地重放那一把，打完时分数和某一把一模一样就是回放（2026-11-30：原来会再说一句、再记一遍成绩）。
+  let finishes = [];
 
   const mapInfo = (map) => ({
     title: map.title, artist: map.artist, version: map.version, stars: map.stars, maxCombo: map.maxCombo,
@@ -203,6 +206,7 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
       retries,
       multi: fromMulti,
       // 自己的名字和打图的人都读得到、而且不一样：这是在看回放或观战，不是他自己在打。
+      // 看自己的回放这里认不出来，打完时才知道（见 end() 里的 finishes）。
       replay: Boolean(snapshot.me && snapshot.player && snapshot.me !== snapshot.player),
       mods: snapshot.play.mods,
       combo: 0,
@@ -307,7 +311,13 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
     if (snapshot.state === 'results' || (reachedEnd && !failed)) {
       const miss = hasResults ? results.miss : run.miss;
       const maxCombo = hasResults ? Math.max(results.maxCombo, 0) || run.peakCombo : run.peakCombo;
+      // 打图时最后一帧的分数和结算的分数都记：两次打完不一定都等到了结算界面的数。
+      const scores = [run.score, hasResults ? results.score : 0].filter((score) => score > 0);
+      const key = run.key;
+      const ownReplay = !run.replay && finishes.some((done) => done.key === key && done.scores.some((score) => scores.includes(score)));
+      if (scores.length) finishes = [...finishes, { key, scores }].slice(-20);
       events.push(base('finish', now, {
+        ...(ownReplay ? { replay: true } : {}),
         progress: 1,
         acc: hasResults && results.acc > 0 ? results.acc : run.acc,
         miss,
