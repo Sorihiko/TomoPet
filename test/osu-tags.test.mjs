@@ -171,6 +171,83 @@ function mapText({ stream = true, jumps = true } = {}) {
   const lowAr = parseOsu(mapText().replace('CircleSize:4', 'CircleSize:4\nApproachRate:9'));
   assert.ok(preemptMs(-2) > preemptMs(9));
   assert.ok(mapProfile(lowAr, { ar: -2 }).overlap >= mapProfile(lowAr, { ar: null }).overlap);
+
+  // 2026-11-30 复核：叠着的死串（低 AR 时一屏好几百个）原来每个圈都要把同屏的重扫一遍（同屏个数²），开图卡主进程一两秒。
+  // 现在「p 之后走开过没有」按 p 记住：结果和原来的逐个扫完全一样，扫的次数只和「同屏个数」成正比。
+  const naive = (objs, { radius, windowMs }) => {
+    let hit = 0;
+    let total = 0;
+    let from = 0;
+    const near = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by) < 2 * radius;
+    for (let i = 0; i < objs.length; i += 1) {
+      const o = objs[i];
+      if (o.kind === 'spinner') continue;
+      total += 1;
+      const appear = o.t - windowMs;
+      while (from < i && objs[from].end < appear) from += 1;
+      for (let j = from; j <= i - 4; j += 1) {
+        const p = objs[j];
+        if (p.kind === 'spinner' || p.end < appear) continue;
+        if (!(near(o.x, o.y, p.x, p.y) || (p.kind === 'slider' && near(o.x, o.y, p.ex, p.ey)))) continue;
+        let left = false;
+        for (let k = j + 1; k < i && !left; k += 1) left = Math.hypot(objs[k].x - p.x, objs[k].y - p.y) >= 3 * radius;
+        if (left) { hit += 1; break; }
+      }
+    }
+    return total ? hit / total : 0;
+  };
+  let seed = 7;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  for (let round = 0; round < 30; round += 1) {
+    const objs = [];
+    let t = 0;
+    let x = 256;
+    let y = 192;
+    const spread = [20, 80, 200][round % 3];
+    for (let i = 0; i < 300; i += 1) {
+      t += 20 + Math.floor(rnd() * 200);
+      x = Math.max(0, Math.min(512, x + (rnd() - 0.5) * spread));
+      y = Math.max(0, Math.min(384, y + (rnd() - 0.5) * spread));
+      const r = rnd();
+      const kind = r < 0.05 ? 'spinner' : r < 0.35 ? 'slider' : 'circle';
+      const end = kind === 'circle' ? t : t + Math.floor(rnd() * 400);
+      objs.push({ t, end, x, y, ex: kind === 'slider' ? x + (rnd() - 0.5) * 150 : x, ey: kind === 'slider' ? y + (rnd() - 0.5) * 150 : y, kind });
+      t = Math.max(t, end - Math.floor(rnd() * 300));
+    }
+    for (const ar of [10, 5, 0]) {
+      const opts = { radius: R, windowMs: preemptMs(ar) * (round % 2 ? 1.5 : 1) };
+      assert.equal(overlapShare(objs, opts), naive(objs, opts), `第 ${round} 组 AR${ar}：和逐个扫的结果一样`);
+    }
+  }
+  // 叠在原地的死串，间隔 10ms，AR0（同屏 1.8 秒 = 180 个）：数一数读了多少次坐标
+  let reads = 0;
+  const death = Array.from({ length: 600 }, (_, i) => {
+    const o = { t: 1000 + i * 10, end: 1000 + i * 10, y: 192, kind: 'circle' };
+    Object.defineProperty(o, 'x', { get: () => { reads += 1; return 256 + (i % 2) * 2; } });
+    return o;
+  });
+  assert.equal(overlapShare(death, { radius: R, windowMs: preemptMs(0) }), 0, '叠在原地不算难读');
+  assert.ok(reads < 600 * 180 * 6, `读坐标的次数只和同屏个数成正比：${reads}（原来逐个扫要上千万次）`);
+}
+
+// ── 拿滑条画画的图：控制点串太长不拆（2026-11-30 复核：一张 100MB 的图光拆控制点就卡主进程一秒多） ──
+{
+  const osu = (objs) => ['[General]', 'Mode: 0', '[Difficulty]', 'CircleSize:4', 'SliderMultiplier:1.4', '[TimingPoints]', `0,${BEAT},4,2,0,60,1,0`, '[HitObjects]', ...objs].join('\n');
+  // 直线滑条：头 100:192 → 200:192，长度 50：尾巴在 150:192
+  const normal = (t) => `100,192,${t},2,0,L|200:192|300:192,1,50`;
+  // 同样开头、后面跟着上万个点、最后一个点是 400:300：太长就不算路径，尾巴用最后一个点
+  const filler = Array.from({ length: 9000 }, (_, i) => `${200 + (i % 50)}:${192 + (i % 7)}`).join('|');
+  const art = (t) => `100,192,${t},2,0,L|200:192|${filler}|400:300,1,50`;
+  assert.ok(art(0).length > 65536);
+  const one = parseOsu(osu([normal(1000), art(2000), normal(3000)]));
+  assert.deepEqual(one.objects.map((o) => [o.ex, o.ey]), [[150, 192], [400, 300], [150, 192]]);
+  // 一条一条不算长、加起来太多（整张图拆到四百万字）：前面的照算，后面的用最后一个点
+  const mid = Array.from({ length: 5000 }, (_, i) => `${200 + (i % 50)}:192`).join('|');
+  const medium = (t) => `100,192,${t},2,0,L|200:192|${mid}|400:300,1,50`;
+  assert.ok(medium(0).length < 65536 && medium(0).length * 120 > 4e6);
+  const many = parseOsu(osu(Array.from({ length: 120 }, (_, i) => medium(1000 + i * 100))));
+  assert.deepEqual([many.objects[0].ex, many.objects[0].ey], [150, 192]);
+  assert.deepEqual([many.objects[119].ex, many.objects[119].ey], [400, 300]);
 }
 
 // ── 选图时准备「这是张什么图」 ──────────────────────────────────────────────────

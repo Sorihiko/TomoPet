@@ -19,6 +19,14 @@ import { sliderEnd } from './slider-path.js';
 
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 
+/**
+ * 一条滑条的控制点串（.osu 第 6 栏）超过这么多字就不算路径，尾巴用最后一个控制点（约八千个点；正常滑条几十个字）。
+ * 整张图最多拆 MAX_MAP_SHAPE_CHARS 字（约一百毫秒），拆满了剩下的滑条同上。
+ * 2026-11-30 拿用户的 3 万多张图量过：超过前一条的 47 张、超过后一条的 3 张，全是拿滑条画画的图（Aspire、Bad Apple 之类）。
+ */
+const MAX_SLIDER_SHAPE_CHARS = 65536;
+const MAX_MAP_SHAPE_CHARS = 4e6;
+
 /** .osu 文本 → 解析结果。只认 osu! 标准模式（Mode: 0）；读不出物件返回 null。 */
 export function parseOsu(text) {
   let src = String(text ?? '').replace(/^﻿/, '');
@@ -96,6 +104,7 @@ export function parseOsu(text) {
   const objects = [];
   // 算滑条路径的计算量，整张图共用（core/slider-path.js）：约几十毫秒，用完了剩下的滑条按最后一个控制点算
   const pathBudget = { ops: 3e7 };
+  let shapeChars = MAX_MAP_SHAPE_CHARS;
   for (const line of objectRaw) {
     const p = line.split(',');
     if (p.length < 4) continue;
@@ -109,12 +118,18 @@ export function parseOsu(text) {
     } else if (type & 2) {
       // 滑条：时长 = 长度 / (滑条倍数 × 100 × 绿线倍数) × 拍长 × 来回次数；
       // 尾巴：沿滑条路径走到像素长度那里（core/slider-path.js；原来拿最后一个控制点，有的滑条差上百像素），来回偶数次就回到头。
-      const shape = String(p[5] ?? '').split('|');
-      const curve = shape.slice(1).map((s) => s.split(':').map(Number)).filter((c) => c.length === 2 && c.every(Number.isFinite));
+      // 控制点串太长（拿滑条画画的图，一条能有几百万字）、整张图拆的字数到顶或者算路径的计算量已经用完：只拆最后一个点，尾巴就用它。
+      // 原来不管多长都整串拆成数字，一张 100MB 的图光拆控制点就要一秒多、卡住主进程（复核，2026-11-30）。
+      const shapeRaw = String(p[5] ?? '');
+      const bar = shapeRaw.indexOf('|');
+      const huge = shapeRaw.length > Math.min(MAX_SLIDER_SHAPE_CHARS, shapeChars) || !(pathBudget.ops > 0);
+      const pts = bar < 0 ? [] : huge ? [shapeRaw.slice(shapeRaw.lastIndexOf('|') + 1)] : shapeRaw.slice(bar + 1).split('|');
+      if (!huge) shapeChars -= shapeRaw.length;
+      const curve = pts.map((s) => s.split(':').map(Number)).filter((c) => c.length === 2 && c.every(Number.isFinite));
       const slides = Math.max(1, Math.round(num(p[6], 1)));
       const length = Math.max(0, num(p[7], 0));
       const dur = length / (sliderMultiplier * 100 * svAt(t)) * beatAt(t) * slides;
-      let end = curve.length ? sliderEnd([x, y], shape[0], curve, length, pathBudget) : [x, y];
+      let end = !curve.length ? [x, y] : huge ? curve[0] : sliderEnd([x, y], bar < 0 ? shapeRaw : shapeRaw.slice(0, bar), curve, length, pathBudget);
       if (!end.every(Number.isFinite) || Math.hypot(end[0] - x, end[1] - y) > 4000) end = curve.length ? curve[curve.length - 1] : [x, y];
       const tail = slides % 2 === 1 ? end : [x, y];
       // vel：滑条真实的速度（像素 / 谱面毫秒）= 滑条倍数 × 100 × 绿线倍数 / 拍长，「滑条变速」用（2026-11-21）
@@ -614,6 +629,19 @@ export function overlapShare(objs, { radius = 36.5, windowMs = 450 } = {}) {
   let total = 0;
   let from = 0;
   const near = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by) < 2 * radius;
+  // 「p 之后有没有物件走开过（离 p 三个半径以上）」按 p 记住：i 只往后走，p 往后看过的就不用再看。
+  // 原来每个 i 对每个 p 都从 p 后面重新扫到 i，叠着的死串要扫「同屏个数²」次（复核：一张死串图开图卡主进程一两秒，2026-11-30）。
+  const scanned = new Int32Array(objs.length); // p 往后已经看到哪（不含）
+  const leftAt = new Int32Array(objs.length).fill(-1); // p 之后第一个走开的物件，-1 = 还没找到
+  const leftBefore = (j, i) => {
+    if (leftAt[j] >= 0) return leftAt[j] < i;
+    const p = objs[j];
+    for (let k = Math.max(scanned[j], j + 1); k < i; k += 1) {
+      if (Math.hypot(objs[k].x - p.x, objs[k].y - p.y) >= 3 * radius) { leftAt[j] = k; return true; }
+    }
+    scanned[j] = Math.max(scanned[j], i);
+    return false;
+  };
   for (let i = 0; i < objs.length; i += 1) {
     const o = objs[i];
     if (o.kind === 'spinner') continue;
@@ -625,9 +653,7 @@ export function overlapShare(objs, { radius = 36.5, windowMs = 450 } = {}) {
       if (p.kind === 'spinner' || p.end < appear) continue;
       if (!(near(o.x, o.y, p.x, p.y) || (p.kind === 'slider' && near(o.x, o.y, p.ex, p.ey)))) continue;
       // 中间要真的走开过（离 p 三个半径以上）再回来：一整串叠在原地的（叠串、长串练习图）不算难读（全库校准时发现它们全排在最前面）
-      let left = false;
-      for (let k = j + 1; k < i && !left; k += 1) left = Math.hypot(objs[k].x - p.x, objs[k].y - p.y) >= 3 * radius;
-      if (left) { hit += 1; break; }
+      if (leftBefore(j, i)) { hit += 1; break; }
     }
   }
   return total ? hit / total : 0;
