@@ -53,6 +53,8 @@ export function createPetWindow({ electron, config, savePosition = () => {}, res
   // 「在不在打图」（游戏时刻那边告诉的），窗口重开后补发给新页面。
   let posePlaying = false;
   let dragOffset = null;
+  // 页面在 did-finish-load 之前就说「接好了」：等加载完再补发
+  let earlyPageReady = false;
 
   const alive = () => Boolean(win && !win.isDestroyed());
 
@@ -126,9 +128,10 @@ export function createPetWindow({ electron, config, savePosition = () => {}, res
     });
     win = created;
     ready = false;
-    loaded = { skinId: skin.id, scale: cfg.scale, manifestKey: JSON.stringify(skin.manifest?.canvas ?? null), hud: hudOn(cfg), curve: curveOn(cfg), curveStyle: curveStyle(cfg), hudLayout: hudLayout(cfg), hudInk: hudInk(cfg), hudFc: hudFc(cfg) };
+    loaded = { skinId: skin.id, scale: cfg.scale, manifestKey: JSON.stringify(skin.manifest?.canvas ?? null), hud: hudOn(cfg), curve: curveOn(cfg), curveStyle: curveStyle(cfg), hudLayout: hudLayout(cfg), hudInk: hudInk(cfg), hudFc: hudFc(cfg), manifest: skin.manifest };
     lastHud = '';
     lastCurve = '';
+    earlyPageReady = false;
     created.setAlwaysOnTop(true, 'screen-saver');
     // 一开始整个窗口点击穿透；鼠标移到她身上时页面会叫我们改回来（forward：穿透时照样把鼠标移动转给页面）。
     created.setIgnoreMouseEvents(true, { forward: true });
@@ -145,7 +148,7 @@ export function createPetWindow({ electron, config, savePosition = () => {}, res
       // 崩过以后重开的页面加载好了：那条「页面进程没了」作废（2026-11-30 复核：原来一直挂到重启程序）
       if (lastError?.code === 'pet.crashed') lastError = null;
       created.showInactive();
-      // 打图中换了皮肤（窗口重开）：新页面取皮肤时（skinForPage）会顺带拿到「在打图」，自己补上 play-on，不靠猜等多久。
+      if (earlyPageReady) { earlyPageReady = false; hudReady(); }
     });
     Promise.resolve(created.loadURL(pageUrl)).catch((error) => {
       lastError = { code: 'pet.load-failed', error: `桌面角色的页面打不开：${String(error?.message ?? error).slice(0, 120)}`, hint: '先在项目文件夹里跑一次 npm run build（渲染层没打包时会这样），再重开程序。' };
@@ -246,8 +249,17 @@ export function createPetWindow({ electron, config, savePosition = () => {}, res
     return true;
   }
 
-  /** 页面的地台环准备好了：把最近一次的数据补发过去（窗口重开时第一帧可能在页面准备好之前就发了，被丢掉；复核发现）。 */
+  /**
+   * 页面收消息的口子都接好了（走 pet:hud-ready，名字是历史原因）：把它启动那段时间里可能丢掉的补发过去。
+   * did-finish-load 时页面还在异步加载皮肤，这期间发的 pet:footroom / pet:scale / play-on 没人收（2026-11-30 复核）：
+   * 留白、缩放、打图姿势按现在的补一次（页面一开始不在打图，所以只补 play-on），再补地台环最近一次的数据。
+   */
   function hudReady() {
+    if (!alive()) return;
+    if (!ready) { earlyPageReady = true; return; }
+    if (loaded?.hud) win.webContents.send('pet:footroom', footroomFor(loaded.manifest, loaded.scale, true, loaded.curve, loaded.hudLayout));
+    if (loaded) win.webContents.send('pet:scale', loaded.scale);
+    if (posePlaying) win.webContents.send('pet:command', 'play-on');
     lastHud = '';
     if (lastHudData && alive() && ready && loaded?.hud) { lastHud = JSON.stringify(lastHudData); win.webContents.send('pet:hud', lastHudData); }
     lastCurve = '';

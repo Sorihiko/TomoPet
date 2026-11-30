@@ -7,6 +7,7 @@
  *   dragStart() / dragEnd()                按住拖动（主进程跟着鼠标挪窗口）
  *   openMenu()                             右键菜单
  *   onCommand(cb) / onSpeak(cb) / onScale(cb)
+ *   hudReady()                             收消息的口子都接好了：主进程补发启动期间丢掉的状态
  *   log(text) / fatal(text)
  *
  * 鼠标交互照 feiyu-pet 的 src/renderer/index.ts：身上才能点、拖过 4 像素算拖动、在头上来回蹭算摸摸、点一下按区域的手势走。
@@ -181,10 +182,7 @@ async function boot() {
   host.onHudCurve?.((curve) => ring?.setCurve(curve));
   // 改大小时脚下留白跟着变（主进程先发留白、再发缩放）
   host.onFootroom?.((px) => { (window as any).__tomopetFootroom = Math.max(0, Number(px) || 0); });
-  if (ring) host.hudReady?.();
   host.onCommand((cmd) => { try { rig.playCommand(cmd); } catch { /* 不认识的命令忽略 */ } });
-  // 窗口是打图中重开的（换了皮肤）：取皮肤时顺带拿到了「在打图」，现在收命令的口子接好了，补上。
-  if ((skin as any).playing) { try { rig.playCommand('play-on'); } catch { /* 忽略 */ } }
   // 她开口了：张嘴到这句话说完；气泡模式在头顶冒气泡。
   host.onSpeak((line) => {
     const ms = Math.max(900, Math.min(60_000, Number(line.durationMs) || 2000));
@@ -196,6 +194,9 @@ async function boot() {
     talkTimer = setTimeout(() => rig.playCommand('talk-stop'), ms);
     if (line.bubble && line.text) bubble.show(String(line.text), ms);
   });
+  // 收消息的口子都接好了：告诉主进程，它把启动这段时间里丢掉的补过来（留白、缩放、打图中的 play-on、地台环数据）。
+  // 不再用 getSkin 带回来的 playing 自己补 play-on：那是取皮肤那一刻的，加载贴图期间打完了图就是旧的（2026-11-30 复核）。
+  host.hudReady?.();
 
   const w = window as any;
   w.__rig = rig;

@@ -265,7 +265,8 @@ function fakeElectron({ loadFails = false, cursor = { x: 500, y: 500 } } = {}) {
   // 页面的环准备好了：把最近一次的数据补发过去（窗口重开时第一帧可能被丢掉；复核发现）
   const sentBefore = hudWin.sent.length;
   pet.hudReady();
-  assert.deepEqual([hudWin.sent.length, hudWin.sent.at(-1)[0]], [sentBefore + 1, 'pet:hud']);
+  // （2026-11-30 起先补留白和缩放，再补环的数据）
+  assert.deepEqual(hudWin.sent.slice(sentBefore).map((m) => m[0]), ['pet:footroom', 'pet:scale', 'pet:hud']);
   // Ctrl+滚轮改大小：留白跟着新的大小，先告诉页面留白再换缩放
   pet.zoom(1);
   assert.equal(hudWin.bounds.height, Math.round(512 * cfg.scale) + 150 + footroomFor(M512, cfg.scale, true));
@@ -399,6 +400,53 @@ function fakeElectron({ loadFails = false, cursor = { x: 500, y: 500 } } = {}) {
   e.windows[1].finishLoad();
   pet.hudReady();
   assert.deepEqual(e.windows[1].sent.filter((m) => m[0] === 'pet:hud').at(-1)[1].on, false, '补发的是最新那帧（环收着），不是打图中那一帧');
+  pet.destroy();
+}
+
+// ── 桌面角色：页面启动（加载贴图）期间发的消息会丢，接好口子后补发（2026-11-30 复核）──
+{
+  const e = fakeElectron();
+  const cfg = { enabled: true, skin: 'a', scale: 0.4, hud: true, hudCurve: false, x: null, y: null };
+  const M = { canvas: { w: 512, h: 512 } };
+  const skins = { a: { ok: true, id: 'a', manifest: M }, b: { ok: true, id: 'b', manifest: M } };
+  const pet = createPetWindow({ electron: e, config: () => ({ ...cfg }), resolveSkin: (id) => skins[id], pageUrl: 'x', preload: 'p' });
+  pet.sync();
+  e.windows[0].finishLoad();
+  pet.react({ playing: true });
+  // 打图中换皮肤：窗口重开，新页面取皮肤时拿到「在打图」
+  cfg.skin = 'b';
+  pet.sync();
+  const win = e.windows[1];
+  win.finishLoad();
+  assert.equal(pet.skinForPage().playing, true);
+  // 页面还在加载贴图：这时打完了图、拖了大小滑块——页面还没接口子，这些都收不到
+  pet.react({ playing: false });
+  cfg.scale = 0.6;
+  pet.sync();
+  const lost = win.sent.length;
+  // 口子接好了：按现在的补一次（缩放是新的；不在打图了就不补 play-on，页面也不再用取皮肤时那个旧的 playing）
+  pet.hudReady();
+  const resent = win.sent.slice(lost);
+  assert.deepEqual(resent.map((m) => m[0]), ['pet:footroom', 'pet:scale']);
+  assert.deepEqual(resent.map((m) => m[1]), [footroomFor(M, 0.6, true), 0.6]);
+  // 还在打图时重开：补 play-on
+  pet.react({ playing: true });
+  cfg.skin = 'a';
+  pet.sync();
+  e.windows[2].finishLoad();
+  pet.hudReady();
+  assert.ok(e.windows[2].sent.some((m) => m[0] === 'pet:command' && m[1] === 'play-on'));
+  // 页面比 did-finish-load 先说接好了：等加载完再补
+  cfg.skin = 'b';
+  pet.sync();
+  pet.hudReady();
+  assert.deepEqual(e.windows[3].sent, []);
+  e.windows[3].finishLoad();
+  assert.deepEqual(e.windows[3].sent.map((m) => m[0]), ['pet:footroom', 'pet:scale', 'pet:command']);
+  // 页面里：接好所有口子以后才说「接好了」；不再自己按 getSkin 的 playing 补 play-on
+  const entry = fs.readFileSync(path.join(ROOT, 'renderer', 'pet-entry.ts'), 'utf8');
+  assert.ok(entry.lastIndexOf('host.hudReady') > entry.indexOf('host.onCommand') && entry.lastIndexOf('host.hudReady') > entry.indexOf('host.onScale'));
+  assert.ok(!/skin as any\)\.playing/.test(entry));
   pet.destroy();
 }
 
