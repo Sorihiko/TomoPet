@@ -139,6 +139,9 @@ const PCM = Buffer.from(Array.from({ length: 4801 }, (_, i) => i % 251)); // 奇
   await expectCode(tts.synthesize('丁'), 'tts.empty');
   reply = () => { throw Object.assign(new Error('timed out'), { name: 'TimeoutError' }); };
   await expectCode(tts.synthesize('戊'), 'tts.timeout');
+  // 流式的头先到、音频读到一半超时（2026-11-30）：照超时报，不是「没有音频 / 音色 ID 不对」。
+  reply = () => ({ ok: true, status: 200, text: async () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); } });
+  await expectCode(tts.synthesize('戊二'), 'tts.timeout');
   reply = () => { throw new Error('getaddrinfo ENOTFOUND'); };
   await expectCode(tts.synthesize('己'), 'tts.network');
   await expectCode(tts.synthesize('   '), 'tts.empty-text');

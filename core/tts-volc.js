@@ -121,6 +121,8 @@ export function createVolcTts({ config, cacheDir, fetchImpl = globalThis.fetch, 
     const audioParams = { format: 'wav', sample_rate: SAMPLE_RATE };
     const speed = Number(cfg.speed) || 1;
     if (Math.abs(speed - 1) > 0.01) audioParams.speech_rate = Math.round((speed - 1) * 100);
+    const isAbort = (error) => error?.name === 'TimeoutError' || error?.name === 'AbortError';
+    const timedOut = () => codedError('tts.timeout', `火山 ${timeoutMs / 1000} 秒没回`, '网络慢或火山那边忙；这一句只出字。');
     let res;
     try {
       res = await fetchImpl(VOLC_URL, {
@@ -136,10 +138,12 @@ export function createVolcTts({ config, cacheDir, fetchImpl = globalThis.fetch, 
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
-      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw codedError('tts.timeout', `火山 ${timeoutMs / 1000} 秒没回`, '网络慢或火山那边忙；这一句只出字。');
+      if (isAbort(error)) throw timedOut();
       throw codedError('tts.network', `连不上火山引擎：${String(error?.message ?? error).slice(0, 120)}`, '检查网络（代理 / 防火墙）。');
     }
-    const body = await res.text().catch(() => '');
+    // 流式接口头先到、音频慢慢来：读到一半超时照超时报，别当成「没有音频」去怪音色 ID（2026-11-30）。
+    let body = '';
+    try { body = await res.text(); } catch (error) { if (res.ok && isAbort(error)) throw timedOut(); }
     if (res.status === 401 || res.status === 403) throw codedError('tts.auth', `火山拒绝了密钥（HTTP ${res.status}）`, '检查 App ID 和 Access Key 有没有填反、是不是同一个应用的。');
     if (!res.ok) throw codedError('tts.http', `火山返回 HTTP ${res.status}：${body.slice(0, 160)}`, '看返回的信息；资源编号不对时清空它让程序自动选。');
     const pcm = extractPcm(body);

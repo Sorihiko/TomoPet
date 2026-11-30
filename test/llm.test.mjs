@@ -57,6 +57,9 @@ const response = (status, body) => ({ ok: status >= 200 && status < 300, status,
   await expectCode(llm.complete({ system: 's', user: 'u' }), 'llm.network');
   reply = () => { throw Object.assign(new Error('timed out'), { name: 'TimeoutError' }); };
   await expectCode(llm.complete({ system: 's', user: 'u' }), 'llm.timeout');
+  // 头先到、读内容时超时（2026-11-30）：照超时报，不是「回的不是 JSON」。
+  reply = () => ({ ok: true, status: 200, text: async () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); } });
+  await expectCode(llm.complete({ system: 's', user: 'u' }), 'llm.timeout');
   // 错误信息里不带 Key。
   reply = () => response(401, { error: { message: 'bad key' } });
   await assert.rejects(llm.complete({ system: 's', user: 'u' }), (e) => !`${e.message}${e.hint}`.includes('sk-OPENAI'));
@@ -157,6 +160,21 @@ const response = (status, body) => ({ ok: status >= 200 && status < 300, status,
     for (const [name, value] of [['ANTHROPIC_BASE_URL', saved.url], ['ANTHROPIC_CUSTOM_HEADERS', saved.headers]]) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
+  }
+}
+
+// ── 真的 fetch：本机服务先回 200 的头和半截 JSON，然后不动了（2026-11-30）──
+// AbortSignal.timeout 在 fetch 返回之后还会打断读内容；要报 llm.timeout，不是怪「接口地址」。
+{
+  const http = await import('node:http');
+  const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.write('{"choices":'); });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const cfg = { provider: 'openai', baseUrl: `http://127.0.0.1:${server.address().port}/v1`, model: 'm', apiKey: 'sk-x' };
+    await expectCode(createLlm({ config: () => cfg, timeoutMs: 300 }).complete({ system: 's', user: 'u' }), 'llm.timeout');
+  } finally {
+    server.closeAllConnections();
+    server.close();
   }
 }
 

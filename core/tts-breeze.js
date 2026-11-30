@@ -69,12 +69,25 @@ export function createBreezeTts({ config, cacheDir, fetchImpl = globalThis.fetch
     return codedError('tts.http', `Breeze 返回 HTTP ${status}：${detail}`, '看返回的信息；一直这样就先切回火山。');
   }
 
+  const isAbort = (error) => error?.name === 'TimeoutError' || error?.name === 'AbortError';
+  const timedOut = () => codedError('tts.timeout', `Breeze ${timeoutMs / 1000} 秒没回`, '它的服务器在境外，网络慢时会这样；这一句只出字。一直超时就切回火山。');
+
   async function request(url, init) {
     try {
       return await fetchImpl(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
     } catch (error) {
-      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw codedError('tts.timeout', `Breeze ${timeoutMs / 1000} 秒没回`, '它的服务器在境外，网络慢时会这样；这一句只出字。一直超时就切回火山。');
+      if (isAbort(error)) throw timedOut();
       throw codedError('tts.network', `连不上 Breeze：${String(error?.message ?? error).slice(0, 120)}`, '检查网络（它的服务器在境外，可能要代理）。');
+    }
+  }
+
+  /** 读回来的内容（arrayBuffer / json）。超时也会打断这一步：照超时报，别漏出英文的 DOMException（2026-11-30）。 */
+  async function readBody(read) {
+    try {
+      return await read();
+    } catch (error) {
+      if (isAbort(error)) throw timedOut();
+      throw error;
     }
   }
 
@@ -106,7 +119,7 @@ export function createBreezeTts({ config, cacheDir, fetchImpl = globalThis.fetch
       body: JSON.stringify(body),
     });
     if (!res.ok) throw failureFrom(res.status, await res.text().catch(() => ''));
-    const bytes = Buffer.from(await res.arrayBuffer());
+    const bytes = Buffer.from(await readBody(() => res.arrayBuffer()));
     if (bytes.length <= 44 || bytes.toString('ascii', 0, 4) !== 'RIFF') throw codedError('tts.empty', 'Breeze 的返回里没有能播的音频', '音色可能不支持中文：换一个官方中文音色试试。');
     try { fs.writeFileSync(file, bytes); prune(); } catch {}
     return { bytes, durationMs: wavDurationMs(bytes), cached: false };
@@ -122,7 +135,7 @@ export function createBreezeTts({ config, cacheDir, fetchImpl = globalThis.fetch
     const res = await request(`${BREEZE_API}/voices?voice_type=default&language_code=zh&accent_mode=unmarked&page_size=100`, { headers: { 'xi-api-key': cfg.breezeKey } });
     if (!res.ok) throw failureFrom(res.status, await res.text().catch(() => ''));
     let data = {};
-    try { data = await res.json(); } catch { throw codedError('tts.http', 'Breeze 的音色列表读不懂', '过一会儿再试。'); }
+    try { data = await readBody(() => res.json()); } catch (error) { if (error?.code === 'tts.timeout') throw error; throw codedError('tts.http', 'Breeze 的音色列表读不懂', '过一会儿再试。'); }
     return (Array.isArray(data?.voices) ? data.voices : []).slice(0, 100).map((v) => ({
       id: String(v.voice_id || '').slice(0, 80),
       name: String(v.name || v.voice_id || '').slice(0, 60),

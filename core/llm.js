@@ -48,6 +48,8 @@ function httpFailure(status, detail, provider) {
   return codedError('llm.http', `模型服务返回 HTTP ${status}：${detail}`, '看返回的信息；服务那边出问题时等一会儿再试。');
 }
 
+const isAbort = (error) => error?.name === 'TimeoutError' || error?.name === 'AbortError';
+
 /** Anthropic 的 400 是不是在说这个模型不收 effort。 */
 function rejectsEffort(error) {
   if (error?.status !== 400) return false;
@@ -64,6 +66,7 @@ export function createLlm({ config, fetchImpl = globalThis.fetch, anthropicClien
   /** 试过不收 effort 的「地址 + 模型」：之后的请求不再带 effort。 */
   const noEffort = new Set();
   const effortKey = (cfg) => `${cfg.baseUrl || ''}|${cfg.model}`;
+  const timedOut = () => codedError('llm.timeout', `模型 ${timeoutMs / 1000} 秒没回`, '网络慢或服务忙；下一次照常。');
 
   function ready() {
     const cfg = config() || {};
@@ -83,10 +86,12 @@ export function createLlm({ config, fetchImpl = globalThis.fetch, anthropicClien
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
-      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw codedError('llm.timeout', `模型 ${timeoutMs / 1000} 秒没回`, '网络慢或服务忙；下一次照常。');
+      if (isAbort(error)) throw timedOut();
       throw codedError('llm.network', `连不上模型服务：${String(error?.message ?? error).slice(0, 120)}`, '检查网络（代理 / 防火墙）和「接口地址」。');
     }
-    const raw = await res.text().catch(() => '');
+    // 超时也会打断读回答（头先到、内容慢慢来）：照超时报，别当成「回的不是 JSON」去怪接口地址（2026-11-30）。
+    let raw = '';
+    try { raw = await res.text(); } catch (error) { if (res.ok && isAbort(error)) throw timedOut(); }
     if (!res.ok) {
       let detail = raw.slice(0, 160);
       try { detail = String(JSON.parse(raw)?.error?.message ?? detail).slice(0, 160); } catch {}
@@ -127,7 +132,7 @@ export function createLlm({ config, fetchImpl = globalThis.fetch, anthropicClien
         response = await send(rest);
       }
     } catch (error) {
-      if (error instanceof Anthropic.APIConnectionTimeoutError) throw codedError('llm.timeout', `模型 ${timeoutMs / 1000} 秒没回`, '网络慢或服务忙；下一次照常。');
+      if (error instanceof Anthropic.APIConnectionTimeoutError) throw timedOut();
       if (error instanceof Anthropic.APIConnectionError) throw codedError('llm.network', `连不上 Anthropic：${String(error.message).slice(0, 120)}`, '检查网络（代理 / 防火墙）。');
       if (typeof error?.status === 'number') throw httpFailure(error.status, String(error?.error?.error?.message ?? error.message ?? '').slice(0, 160), 'anthropic');
       throw error;

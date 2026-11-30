@@ -59,6 +59,11 @@ const errReply = (status, code) => new Response(JSON.stringify({ ok: false, code
   await expectCode(tts.synthesize('不是音频'), 'tts.empty');
   const timeoutTts = createBreezeTts({ config: () => cfg, cacheDir: path.join(sandbox, 'cache'), fetchImpl: async () => { throw Object.assign(new Error('timed out'), { name: 'TimeoutError' }); } });
   await expectCode(timeoutTts.synthesize('超时那句'), 'tts.timeout');
+  // 头先到、读音频时超时（2026-11-30）：也是 tts.timeout，不漏出英文的 DOMException。
+  const bodyTimeout = () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); };
+  reply = () => ({ ok: true, status: 200, arrayBuffer: async () => bodyTimeout(), json: async () => bodyTimeout() });
+  await expectCode(tts.synthesize('读到一半超时'), 'tts.timeout');
+  await expectCode(tts.listVoices(), 'tts.timeout');
   const offline = createBreezeTts({ config: () => cfg, cacheDir: path.join(sandbox, 'cache'), fetchImpl: async () => { throw new Error('ENOTFOUND api.breeze.blue'); } });
   await expectCode(offline.synthesize('断网那句'), 'tts.network');
   await expectCode(createBreezeTts({ config: () => ({}), cacheDir: sandbox }).synthesize('x'), 'tts.no-key');
