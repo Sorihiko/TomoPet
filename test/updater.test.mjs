@@ -83,6 +83,29 @@ const make = (fetchImpl, over = {}) => createUpdater({ currentVersion: '0.1.0', 
   assert.throws(() => none.startInstall(), (e) => e.code === 'update.nothing');
 }
 
+// ── 下载到一半断网：只报「更新失败」，不多出一个没接住的 rejection（主进程会弹异常框，2026-11-30 复核发现）──
+{
+  const appDir = path.join(sandbox, '断网', 'app');
+  fs.mkdirSync(appDir, { recursive: true });
+  const unhandled = [];
+  const onUnhandled = (reason) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  const body = () => new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(10));
+      setTimeout(() => controller.error(new Error('net::ERR_CONNECTION_RESET')), 20);
+    },
+  });
+  const up = make(async (url) => (url.includes('/releases/latest') ? json(200, rel()) : { status: 200, ok: true, body: body() }),
+    { exePath: path.join(appDir, 'TomoPet.exe'), tempDir: path.join(sandbox, '断网') });
+  await up.check();
+  await assert.rejects(up.install(), /ERR_CONNECTION_RESET/);
+  await new Promise((r) => setTimeout(r, 50));
+  process.off('unhandledRejection', onUnhandled);
+  assert.deepEqual(unhandled.map((e) => String(e?.message ?? e)), [], '断网时 reader.cancel() 的 rejection 要接住');
+  assert.equal(up.status().phase, null, '能再点一次「更新」');
+}
+
 // ── 真的下载、解压、核对、起脚本（Windows） ──────────────────────────────────
 if (isWin) {
   // 新版本的包：和 npm run package 一样，zip 里一层 TomoPet-0.2.0-win-x64 文件夹

@@ -268,7 +268,8 @@ export function createUpdater({
         out.end();
       });
     } catch (error) {
-      try { reader.cancel(); } catch {}
+      // cancel() 返回 promise：断网时流已经出错，它会带着同一个错误 reject，不接住主进程会弹异常框（2026-11-30 复核发现）
+      try { reader.cancel().catch(() => {}); } catch {}
       out.destroy();
       throw error;
     }
