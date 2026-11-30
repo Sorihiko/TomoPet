@@ -185,13 +185,14 @@ const event = (kind, extra = {}) => ({
   {
     const DT_JUMPS = { bpm: 261, bpmMin: 261, bpmMax: 261, rate: 1.5 };
     const jumpy = watch.mapDetail(DT_JUMPS, 'DT', undefined, { streamTapBpm: 0 });
-    assert.equal(jumpy, 'BPM 261（算上 DT），很快；不过图里没有这么快的串，不用一直连着点');
-    assert.ok(!watch.mapDetail(DT_JUMPS, 'DT', undefined, { streamTapBpm: 200 }).includes('点不动'), '串只有 200：不说点不动');
+    // 不说「不用一直连着点」（2026-11-30 复核：图里有慢一点的串也得连着点），只说串没那么快、最快的多快
+    assert.equal(jumpy, 'BPM 261（算上 DT），很快；不过图里没有成段的串');
+    assert.equal(watch.mapDetail(DT_JUMPS, 'DT', undefined, { streamTapBpm: 200 }), 'BPM 261（算上 DT），很快；不过图里的串没这么快（最快的串连点 200 BPM）', '串只有 200：不说点不动');
     assert.equal(watch.mapDetail(DT_JUMPS, 'DT', undefined, { streamTapBpm: 255 }), 'BPM 261（算上 DT），很快；最快的串连点到 255 BPM，他自己说过 240 左右就点不动了');
     assert.ok(watch.mapDetail({ bpm: 190, rate: 1 }, '', undefined, { streamTapBpm: 250 }).includes('偏快') === false && watch.mapDetail({ bpm: 190, rate: 1 }, '', undefined, { streamTapBpm: 250 }).includes('最快的串连点到 250 BPM'), '谱面 BPM 不快但有很快的串（1/6、1/8 拍）也说');
     assert.equal(watch.mapDetail({ bpm: 180, rate: 1 }, '', undefined, { streamTapBpm: 180 }), 'BPM 180，中等', '都不快：什么都不加');
     const started = watch.describeEvent(event('start', { mods: 'DT', map: { title: 'ALIVE', version: 'Insane', stars: 7.74, ...DT_JUMPS } }), { mapInfo: { tags: [], profileText: '偏跳图', streamTapBpm: 0 } });
-    assert.ok(started.includes('不用一直连着点') && !started.includes('点不动'), started);
+    assert.ok(started.includes('不过图里没有成段的串') && !started.includes('点不动') && !started.includes('不用一直连着点'), started);
   }
   // EZ 是增加难度的 mod，不是降低难度（2026-11-20 用户纠正）。开了 EZ 星数会变小、AR 会变低，模型最容易说反——所以图的描述里直接写明。
   assert.deepEqual(['EZ', 'HDEZ', 'EZDT', 'ez', 'HD,EZ', 'HD EZ'].map((m) => watch.hasMod(m, 'EZ')), [true, true, true, true, true, true]);

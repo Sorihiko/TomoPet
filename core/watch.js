@@ -174,7 +174,9 @@ function tapNote(bpm, r, streamTapBpm) {
   if (!note) return '';
   if (typeof streamTapBpm === 'number') {
     if (streamTapBpm >= r.bpmVeryFast) return `；最快的串连点到 ${streamTapBpm} BPM，${note}`;
-    return bpm >= r.bpmVeryFast ? '；不过图里没有这么快的串，不用一直连着点' : '';
+    // 2026-11-30 复核：原来写「不用一直连着点」说过头了（慢一点的串也得连着点），只说串没这么快、最快的多快
+    if (!(bpm >= r.bpmVeryFast)) return '';
+    return streamTapBpm > 0 ? `；不过图里的串没这么快（最快的串连点 ${streamTapBpm} BPM）` : '；不过图里没有成段的串';
   }
   return bpm >= r.bpmVeryFast ? `（这么快的串的话，${note}）` : '';
 }
