@@ -62,6 +62,8 @@ export function speakableText(text) {
     // 两半一起换。后面跟连击单位的念「A连，满连B」；光秃秃的大数念「A，一共B」。
     // 光秃秃的只认两边都至少三位、后面不跟英文的：11/30 这种日期、250/300pp 都不碰。
     .replace(/(?<![\d.．A-Za-z])(?<!\d[,，])(?<!\d\s*[\/／]\s*)(\d{1,8})\s*[\/／]\s*(\d{1,8})(\s*)(连击|连|combo|x(?![A-Za-z\d]))/gi, (match, a, b, space, unit) => {
+      // x 得紧贴着数字（2026-11-30）：「1/2 x 速度」不是连击。
+      if (/^x$/i.test(unit) && space) return match;
       const [wa, wb] = [chineseNumber(Number(a)), chineseNumber(Number(b))];
       return wa && wb ? `${wa}${space}${/^x$/i.test(unit) ? '连' : unit}，满连${wb}` : match;
     })
@@ -86,9 +88,10 @@ export function speakableText(text) {
     // 数字 + pp / acc / BPM / miss / x（2026-11-30）：「211pp」「29 miss」和「998 combo」一样会被逐位念，也写成汉字。
     // 单位原样留着（玩家就念字母：二百一十一 pp）；只有 x 改成「连」（412x 就是 412 连）。
     // x 要两位以上、后面不跟字母数字：2x、1920x1080 不是连击。
+    // x 还得紧贴着数字（2026-11-30）：「1920 x 1080」「10 x 10」「20 x 速度」里隔了空格的 x 是「乘」，不是连击。
     .replace(/(?<![\d.．A-Za-z])(?<!\d[,，])(?<!\d\s*[\/／]\s*)(\d{1,8})(\s*)(pp|acc|bpm|miss(?:es)?|x)(?![A-Za-z\d])/gi, (match, digits, space, unit) => {
       const isX = /^x$/i.test(unit);
-      if (isX && digits.length < 2) return match;
+      if (isX && (digits.length < 2 || space)) return match;
       const words = chineseNumber(Number(digits));
       return words ? `${words}${space}${isX ? '连' : unit}` : match;
     });
