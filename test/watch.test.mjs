@@ -87,6 +87,35 @@ const event = (kind, extra = {}) => ({
       const text = watch.describeEvent(event(kind, { acc: 99.1, n100: 3, rank: 'S', before: { progress: 0.5, acc: 99, miss: 0 } }));
       assert.ok(!text.includes(NO_SS) && !text.includes(CAN_SS), `${kind}：不带（开局还没打、结束时有真的评级）`);
     }
+    // 滑条断了：stable 要等滑条结束才判 100，这一刻 100 还是 0 个、准确率还是 100%——照样不可能 SS（2026-11-30）
+    assert.ok(watch.ssChance({ ...clean, sliderBreak: true }).includes('断过滑条'), '断在滑条上的那一下');
+    assert.ok(watch.ssChance({ ...clean, sliderBreaks: 1 }).includes(NO_SS), '之前断过滑条');
+    assert.ok(watch.ssChance({ ...clean, sliderBreaks: 0, fcAlive: false }).includes(NO_SS), '连击断过');
+    assert.ok(watch.ssChance({ ...clean, sliderBreaks: 0, fcAlive: true }).includes(CAN_SS));
+    const slid = watch.describeEvent(event('combo-break', { ...clean, lostCombo: 700, sliderBreak: true, fcLost: true, sliderBreaks: 1, fcAlive: false }));
+    assert.ok(slid.includes(NO_SS) && !slid.includes(CAN_SS) && !slid.includes('满准度'), slid);
+  }
+  // 全连（2026-11-30 用户：从头到尾连击没断就是全连，少接几个滑条尾也算，不是只有满连击才算）
+  {
+    const FC_ON = '还是全连';
+    const FC_OFF = '全连已经没了';
+    assert.equal(watch.fcState({}), '', '没有这个字段不写');
+    assert.ok(watch.fcState({ fcAlive: true, miss: 0, sliderBreaks: 0 }).includes(FC_ON));
+    assert.ok(watch.fcState({ fcAlive: false, miss: 0, sliderBreaks: 1 }).includes('滑条断过，miss 虽然是 0'));
+    assert.ok(watch.fcState({ fcAlive: false, miss: 2, sliderBreaks: 0 }).includes('有过 miss'));
+    for (const kind of ['combo', 'acc-drop', 'break', 'rank-up', 'rank-down']) {
+      const extra = { mark: 500, from: 2, to: 1, players: 4, new100: 1, new50: 0, accFrom: 99.8, seconds: 8, n100: 1, miss: 0 };
+      assert.ok(watch.describeEvent(event(kind, { ...extra, fcAlive: true, sliderBreaks: 0 })).includes(FC_ON), `${kind}：全连还在`);
+      assert.ok(watch.describeEvent(event(kind, { ...extra, fcAlive: false, sliderBreaks: 1 })).includes(FC_OFF), `${kind}：滑条断过，全连没了`);
+    }
+    for (const kind of ['start', 'combo-break', 'fail', 'quit']) assert.ok(!/还是全连|全连已经没了/.test(watch.describeEvent(event(kind, { fcAlive: false, sliderBreaks: 1, lostCombo: 300 }))), `${kind}：不带`);
+    // 打完：一定说是不是全连，不是的话说为什么
+    const fin = (extra) => watch.describeEvent(event('finish', { rank: 'S', progress: 1, acc: 98.28, peakCombo: 1135, map: { title: 'H', version: 'pulse.exe', stars: 5.8, maxCombo: 1146 }, ...extra }));
+    assert.ok(fin({ miss: 0, fullCombo: true, sliderBreaks: 0 }).includes('是全连（FC）（少接了几个滑条尾，最大连击 1135 / 1146 也算全连）'), fin({ miss: 0, fullCombo: true }));
+    assert.ok(fin({ miss: 0, fullCombo: true, peakCombo: 1146 }).includes('是全连（FC）。'));
+    assert.ok(fin({ miss: 0, fullCombo: false, sliderBreaks: 2 }).includes('不是全连：miss 是 0，但滑条断了 2 次'), fin({ miss: 0, fullCombo: false, sliderBreaks: 2 }));
+    assert.ok(fin({ miss: 3, fullCombo: false, sliderBreaks: 0 }).includes('不是全连（有 3 个 miss）'));
+    assert.ok(fin({ miss: 0, fullCombo: false, sliderBreaks: 0 }).includes('不是全连：miss 是 0，但连击中途断过'));
   }
   // 滑条断要说清楚；全连没了要说出来（用户：「我 sliderbreak 之后她没反应」）。
   const text = watch.describeEvent({ kind: 'combo-break', map: { title: 'T', version: '', stars: 5.58, maxCombo: 732 }, mods: '', progress: 0.4, lostCombo: 80, sliderBreak: true, fcLost: true, acc: 99.1, miss: 0 });
@@ -405,6 +434,7 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   assert.ok(prompt.system.includes('不超过 40 个字') && prompt.system.includes('不要念数据流水账'));
   assert.ok(prompt.system.includes('SS 只有 100% 准确率才有') && prompt.system.includes('别说「稳住就能 SS」') && prompt.system.includes('有 miss 就拿不到 S 和 SS'), '2026-11-30：SS 要 100% 准确率（她说过「99acc 稳住就能SS了」）');
   assert.ok(prompt.system.includes('银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档'), '银色评级不是另一档');
+  assert.ok(prompt.system.includes('全连（FC）是从头到尾连击没断过') && prompt.system.includes('漏接几个滑条尾') && prompt.system.includes('miss 0 不等于全连') && !prompt.system.includes('一个都没漏'), '全连的说法（2026-11-30 用户定的）');
   assert.ok(prompt.system.includes('照上面给的阿拉伯数字写') && prompt.system.includes('不要改写成汉字'), '真机：5.91 星被模型写成「五倍九」');
   assert.ok(prompt.system.includes('AR 10 以下是越低越难') && prompt.system.includes('AR 10 以上才是越高越难') && prompt.system.includes('EZ 这个 mod 名字叫「简单」，实际是增加难度的') && prompt.system.includes('别说成「降难度」') && prompt.system.includes('别拿星数说它简单'), '2026-11-20 用户纠正：EZ 是加难度的；AR 10 以下越低越难');
   assert.ok(prompt.user.includes('打完了《SONG_TITLE》') && prompt.user.includes('评级 A') && prompt.user.endsWith('对他说一句。'));

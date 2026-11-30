@@ -179,8 +179,33 @@ export function ssChance(event = {}) {
   const counts = [event.n100, event.n50, event.miss].filter((n) => typeof n === 'number' && Number.isFinite(n));
   const acc = typeof event.acc === 'number' && Number.isFinite(event.acc) ? event.acc : null;
   if (counts.some((n) => n > 0) || (acc !== null && acc < 100)) return '这一把已经不可能 SS 了（SS 要 100% 准确率，已经出过 100 / 50 / miss），别说「稳住就能 SS」。';
+  // 2026-11-30：滑条断了那个滑条就拿不到 300（stable 等滑条结束才判 100，tosu 的滑条断计数当场就动），连击断过同理
+  if (event.sliderBreak === true || event.sliderBreaks > 0) return '这一把已经不可能 SS 了（断过滑条，那个滑条拿不到 300），别说「稳住就能 SS」。';
+  if (event.fcAlive === false) return '这一把已经不可能 SS 了（连击断过），别说「稳住就能 SS」。';
   if (counts.length || acc !== null) return '到现在一个 100、50、miss 都没有，还是满准度：接下来一个都不出错，打完就是 SS。';
   return '';
+}
+
+/**
+ * 全连还在不在（打的过程中）。2026-11-30 用户定的：全连 = 从头到尾连击没断（没有 miss、没有滑条断），
+ * 漏几个滑条尾也算。事件上的 fcAlive 是 events.js 算好的；没有这个字段不写。
+ */
+export function fcState(event = {}) {
+  if (typeof event.fcAlive !== 'boolean') return '';
+  if (event.fcAlive) return '到现在连击一次都没断过，还是全连。';
+  const why = event.miss > 0 ? '有过 miss' : event.sliderBreaks > 0 ? '滑条断过，miss 虽然是 0' : '连击断过';
+  return `全连已经没了（${why}），别说「稳住全连」。`;
+}
+
+/** 打完时算不算全连、为什么（2026-11-30 用户：不是只有满连击才算，连击没断、只是少接了几个滑条尾也是全连）。 */
+function fcResult(event) {
+  const max = Number(event.map?.maxCombo) || 0;
+  if (event.fullCombo) {
+    return max > 0 && event.peakCombo < max ? `是全连（FC）（少接了几个滑条尾，最大连击 ${event.peakCombo} / ${max} 也算全连）。` : '是全连（FC）。';
+  }
+  if (event.miss > 0) return `不是全连（有 ${event.miss} 个 miss）。`;
+  if (event.sliderBreaks > 0) return `不是全连：miss 是 0，但滑条断了 ${event.sliderBreaks} 次（滑条断不算 miss，但连击断了）。`;
+  return '不是全连：miss 是 0，但连击中途断过。';
 }
 
 /**
@@ -198,6 +223,8 @@ export function describeEvent(event, { pronoun = '他', rulers, mapInfo = null }
   const detail = event.kind === 'start' ? mapDetail(event.map, event.mods, rulers) : '';
   // 打的过程中：还能不能 SS 直接告诉她（开局还没开始打、结束时有真的评级，不用）
   const ss = ['combo', 'combo-break', 'acc-drop', 'break', 'rank-up', 'rank-down'].includes(event.kind) ? ssChance(event) : '';
+  // 全连还在不在（断连那一句自己说了断没断，不重复）
+  const fc = ['combo', 'acc-drop', 'break', 'rank-up', 'rank-down'].includes(event.kind) ? fcState(event) : '';
   switch (event.kind) {
     case 'start': {
       // 这是张什么图：玩家标签（osu! 官网）+ 从谱面看（core/map-info.js，2026-11-21）。还没准备好就不说。
@@ -208,26 +235,26 @@ export function describeEvent(event, { pronoun = '他', rulers, mapInfo = null }
       return `${p}刚开始打一张图：${song}。${kind}${skill ? `主要考的：${skill}。` : ''}${detail ? `这张图：${detail}。` : ''}${event.retries ? `这张已经重开了 ${event.retries} 次。` : ''}`;
     }
     case 'combo':
-      return `${p}正在打${song}，连击刚过 ${event.mark}${where}，现在准确率 ${event.acc}%，miss ${event.miss} 个。${ss}`;
+      return `${p}正在打${song}，连击刚过 ${event.mark}${where}，现在准确率 ${event.acc}%，miss ${event.miss} 个。${fc}${ss}`;
     case 'combo-break': {
       const how = event.sliderBreak ? '断在了滑条上（slider break：没漏点，是滑条没跟住）' : '断了';
-      const fc = event.fcLost ? '这一把之前一个都没漏过，这一断全连（FC）就没了。' : '';
-      return `${p}正在打${song}，${event.lostCombo} 连${how}${where}。${fc}现在准确率 ${event.acc}%，miss ${event.miss} 个。${ss}`;
+      const lost = event.fcLost ? '这一把之前连击一次都没断过，这一断全连（FC）就没了。' : '';
+      return `${p}正在打${song}，${event.lostCombo} 连${how}${where}。${lost}现在准确率 ${event.acc}%，miss ${event.miss} 个。${ss}`;
     }
     case 'acc-drop': {
       const bad = [event.new100 > 0 ? `${event.new100} 个 100` : '', event.new50 > 0 ? `${event.new50} 个 50` : ''].filter(Boolean).join('、');
-      return `${p}正在打${song}，刚才 ${event.seconds} 秒里连着出了 ${bad}，准确率从 ${event.accFrom}% 掉到 ${event.acc}%${where}。到现在一共 ${event.n100} 个 100、miss ${event.miss} 个。${ss}`;
+      return `${p}正在打${song}，刚才 ${event.seconds} 秒里连着出了 ${bad}，准确率从 ${event.accFrom}% 掉到 ${event.acc}%${where}。到现在一共 ${event.n100} 个 100、miss ${event.miss} 个。${fc}${ss}`;
     }
     case 'break':
-      return `${p}正在打${song}，现在到了休息段${where}，手是闲着的。到现在：${event.pp ? `${event.pp}pp，` : ''}准确率 ${event.acc}%，100 有 ${event.n100} 个${event.n50 ? `，50 有 ${event.n50} 个` : ''}，miss ${event.miss} 个，最长 ${event.peakCombo} 连。${ss}${detail ? `这张图：${detail}。` : ''}`;
+      return `${p}正在打${song}，现在到了休息段${where}，手是闲着的。到现在：${event.pp ? `${event.pp}pp，` : ''}准确率 ${event.acc}%，100 有 ${event.n100} 个${event.n50 ? `，50 有 ${event.n50} 个` : ''}，miss ${event.miss} 个，最长 ${event.peakCombo} 连。${fc}${ss}${detail ? `这张图：${detail}。` : ''}`;
     case 'rank-up':
-      return `${p}在多人房（mp）里打${song}，刚${who ? `超过了${who}` : '往上超了人'}，从第 ${event.from} 升到第 ${event.to}（一共 ${event.players} 个人）${where}。${ss}`;
+      return `${p}在多人房（mp）里打${song}，刚${who ? `超过了${who}` : '往上超了人'}，从第 ${event.from} 升到第 ${event.to}（一共 ${event.players} 个人）${where}。${fc}${ss}`;
     case 'rank-down':
-      return `${p}在多人房（mp）里打${song}，刚${who ? `被${who}超过了` : '被人超过了'}，从第 ${event.from} 掉到第 ${event.to}（一共 ${event.players} 个人）${where}。${ss}`;
+      return `${p}在多人房（mp）里打${song}，刚${who ? `被${who}超过了` : '被人超过了'}，从第 ${event.from} 掉到第 ${event.to}（一共 ${event.players} 个人）${where}。${fc}${ss}`;
     case 'retry':
       return `${p}把${song}重开了，这是第 ${event.retries} 次重开。上一把${event.before?.progress != null ? `打到 ${percent(event.before.progress)}` : '没打多远'}，准确率 ${event.before?.acc ?? '?'}%，miss ${event.before?.miss ?? '?'} 个。`;
     case 'finish':
-      return `${p}打完了${song}。成绩：评级 ${rankText(event.rank)}，准确率 ${event.acc}%，最大连击 ${event.peakCombo}${event.map.maxCombo ? ` / ${event.map.maxCombo}` : ''}，miss ${event.miss} 个${event.pp ? `，${event.pp}pp` : ''}。${event.fullCombo ? '是全连（FC）。' : ''}${event.retries ? `这张之前重开了 ${event.retries} 次。` : ''}${place}`;
+      return `${p}打完了${song}。成绩：评级 ${rankText(event.rank)}，准确率 ${event.acc}%，最大连击 ${event.peakCombo}${event.map.maxCombo ? ` / ${event.map.maxCombo}` : ''}，miss ${event.miss} 个${event.pp ? `，${event.pp}pp` : ''}。${fcResult(event)}${event.retries ? `这张之前重开了 ${event.retries} 次。` : ''}${place}`;
     case 'fail':
       return `${p}打${song}的时候没血了，失败${where}。当时准确率 ${event.acc}%，miss ${event.miss} 个，最长 ${event.peakCombo} 连。${place}`;
     case 'quit':
@@ -420,7 +447,7 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
         : resting
         ? '- 可以报一两个数（比如现在多少 pp、出了多少个 100），再带一句你的看法；不要把所有数都念一遍。'
         : '- 不要念数据流水账（不要把准确率、连击数一个个报一遍），最多提一个数。',
-      '- 不懂的术语别硬用。知道这些就够了：miss 是没点到；连击断了很可惜；全连（FC）是一个都没漏，很厉害；评级从高到低是 SS、S、A、B、C、D（银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档，不是另一档评级）：SS 只有 100% 准确率才有（一个 100、50、miss 都没有），出过一个 100 / 50 / miss 这一把就不可能 SS 了，别说「稳住就能 SS」「差一点 SS」；有 miss 就拿不到 S 和 SS，最高 A；99% 准确率已经很准，但离 SS 不是差一点；打的过程中给你的话里写了这一把还能不能 SS，照着说；星数越高越难，这里给你的星数都是算上 mod 之后的（开了 DT 之类会变难，星数已经包含了）；BPM 是节奏快慢，AR 是圈出现得多快，CS 是圈的大小，快慢已经替你判断好了，照着说，别自己换算；100 和 50 是点到了但不够准，会掉准确率；pp 是这一把的表现分，越高越好；mp 是多人房，几个人同时打同一张图比分数。',
+      '- 不懂的术语别硬用。知道这些就够了：miss 是没点到；连击断了很可惜；全连（FC）是从头到尾连击没断过（没有 miss、没有滑条断），很厉害，漏接几个滑条尾、最大连击比满的少一点也算全连；miss 0 不等于全连（滑条断不算 miss，但会断连）；算不算全连、全连还在不在，给你的话里写了，照着说；评级从高到低是 SS、S、A、B、C、D（银色的 SS / S 只是开了 HD / FL，和 SS / S 同一档，不是另一档评级）：SS 只有 100% 准确率才有（一个 100、50、miss 都没有），出过一个 100 / 50 / miss 这一把就不可能 SS 了，别说「稳住就能 SS」「差一点 SS」；有 miss 就拿不到 S 和 SS，最高 A；99% 准确率已经很准，但离 SS 不是差一点；打的过程中给你的话里写了这一把还能不能 SS，照着说；星数越高越难，这里给你的星数都是算上 mod 之后的（开了 DT 之类会变难，星数已经包含了）；BPM 是节奏快慢，AR 是圈出现得多快，CS 是圈的大小，快慢已经替你判断好了，照着说，别自己换算；100 和 50 是点到了但不够准，会掉准确率；pp 是这一把的表现分，越高越好；mp 是多人房，几个人同时打同一张图比分数。',
       // 2026-11-20 用户纠正：「EZ mod 是增加难度的不是降低难度的，ar10 以下 ar 越低谱面越难，ar10 以上才是越高越难」。
       `- 关于难度别想当然：AR 不是越低越简单——AR ${AR_PIVOT} 以下是越低越难（圈在屏幕上留得久、挤在一起，更难读），AR ${AR_PIVOT} 以上才是越高越难。EZ 这个 mod 名字叫「简单」，实际是增加难度的（它把 AR 压低，更难读）：开了 EZ 别说成「降难度」「变简单了」，EZ 会把星数算低，别拿星数说它简单。`,
       // 2026-11-19 真机：5.91 星被写成「五倍九硬开 DT」——模型自己把数字改写成汉字写歪了。念出来时会把数字转成读音，这里不用它管。
