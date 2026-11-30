@@ -13,7 +13,12 @@ export function createAutostart({ app, execPath = process.execPath, platform = p
 
   function get() {
     if (!supported) return false;
-    try { return app.getLoginItemSettings(opts()).openAtLogin === true; } catch { return false; }
+    try {
+      const settings = app.getLoginItemSettings(opts());
+      // openAtLogin 只比对启动项里的路径和参数，不管在任务管理器 / 系统设置里被关掉（StartupApproved）；
+      // executableWillLaunchAtLogin 管这个但不比参数，所以两个都要（2026-11-30）。没有这个字段时只看 openAtLogin。
+      return settings.openAtLogin === true && (platform !== 'win32' || settings.executableWillLaunchAtLogin !== false);
+    } catch { return false; }
   }
 
   /** 打开 / 关掉。返回改完之后系统里的状态。 */

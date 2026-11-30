@@ -237,6 +237,12 @@ const baseStatus = () => ({
   const dev = createAutostart({ app: fakeApp(false), execPath: 'D:/node_modules/electron/dist/electron.exe', platform: 'win32' });
   dev.set(false);
   assert.deepEqual(seen.at(-2)[1], { openAtLogin: false, path: 'D:/node_modules/electron/dist/electron.exe', args: ['D:/Projects/TomoPet', '--hidden'] });
+  // 在任务管理器的「启动」里被关掉：启动项还在（openAtLogin 照样是 true），但系统不会拉起来 → 算关着；mac 没这个字段，只看 openAtLogin
+  const disabledApp = (settings) => ({ isPackaged: true, getAppPath: () => '', getLoginItemSettings: () => settings, setLoginItemSettings: () => {} });
+  assert.equal(createAutostart({ app: disabledApp({ openAtLogin: true, executableWillLaunchAtLogin: false }), execPath: 'C:/TomoPet/TomoPet.exe', platform: 'win32' }).get(), false);
+  assert.equal(createAutostart({ app: disabledApp({ openAtLogin: true, executableWillLaunchAtLogin: true }), execPath: 'C:/TomoPet/TomoPet.exe', platform: 'win32' }).get(), true);
+  assert.equal(createAutostart({ app: disabledApp({ openAtLogin: false, executableWillLaunchAtLogin: true }), execPath: 'C:/TomoPet/TomoPet.exe', platform: 'win32' }).get(), false, '别的参数的启动项不算');
+  assert.equal(createAutostart({ app: disabledApp({ openAtLogin: true }), platform: 'darwin' }).get(), true);
   const linux = createAutostart({ app: fakeApp(true), platform: 'linux' });
   assert.deepEqual([linux.supported, linux.get(), linux.set(true)], [false, false, false]);
 }
