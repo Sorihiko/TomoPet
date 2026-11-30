@@ -54,7 +54,7 @@ osu!  ──内存──▶  tosu（用户自己装）──ws://127.0.0.1:24050
 
 1. **OBS 里的角色渲染**：SurfCore 是把桌宠 `dist/renderer.js`（feiyu-pet 的打包产物）拷进 tosu，再用 `shim.js` 假装一个 `window.pet`。
    新项目自己构建：
-   - `renderer/rig.ts`：从 feiyu-pet 0.2.3 的 source map 还原的分图层 rig（PixiJS v8），**原样**；
+   - `renderer/rig.ts`：从 feiyu-pet 0.2.3 的 source map 还原的分图层 rig（PixiJS v8），除文件头外原样搬来；2026-11-30 起修了几处上游的 bug（见 `rig.ts` 文件头）；
    - `renderer/entry.ts`（新写，约 80 行）：读 `./skin/manifest.json`，`rig` 是 `video` 用 `VideoRig`，否则用 `PetRig`；按 shim 里的规则算缩放（人占下面 78%，顶上留给气泡）；
      提供 `window.__rig` / `window.__skin` / `window.__counterPet.command()` 给 `counter.js`（气泡定位、张嘴）。不再需要 `shim.js`；
    - `esbuild` 打成 `dist/renderer.js`（把 pixi.js 打进去），`npm run build`；`npm start` 前发现没构建会先构建。
@@ -182,7 +182,7 @@ OBS 里原来的两个浏览器源地址要换成新的：`http://127.0.0.1:2405
 | 1 | 程序形式 | **A：Electron 一个程序**（2026-11-20 用户选的；对比见 8.1） |
 | 2 | 桌面上显示角色 | **第一版就做**（2.2 第 7 条），可选头顶气泡 |
 | 3 | tosu 里的文件夹名 | **`fatfish-osu` / `fatfish-osu-subtitle`** |
-| 4 | feiyu-pet 的 `rig.ts` | 一开始作者 / 授权不确定，先只自用。**2026-11-20 查清**：feiyu-pet 的源码仓库是公开的 [surfpet](https://github.com/Mieksido/surfpet)（和 SurfCore 同一作者），MIT，Copyright (c) 2026 Derpyu520 and qq-bridge / QSH contributors；我们的 `rig.ts` 和上游当前版本逐字节相同。用户同意打包版带上它（原来打包时用替身顶替）。署名：`rig.ts` 文件头、`NOTICE` 第 2 条、`licenses/surfpet-MIT.txt`（MIT 全文），打包版收进 `THIRD-PARTY-NOTICES.txt`。surfpet 的立绘不在 MIT 里，仍然不能发布 |
+| 4 | feiyu-pet 的 `rig.ts` | 一开始作者 / 授权不确定，先只自用。**2026-11-20 查清**：feiyu-pet 的源码仓库是公开的 [surfpet](https://github.com/Mieksido/surfpet)（和 SurfCore 同一作者），MIT，Copyright (c) 2026 Derpyu520 and qq-bridge / QSH contributors；2026-11-20 核对时我们的 `rig.ts` 和上游 a996e66 逐字节相同；2026-11-30 起除了文件头注释，还修了几处上游的 bug（没写 tailPivot 时尾巴的回退位置、mouth.warp 形变、没有 mouth 图层时的张嘴叠加图、音效加载日志），见 `rig.ts` 文件头。用户同意打包版带上它（原来打包时用替身顶替）。署名：`rig.ts` 文件头、`NOTICE` 第 2 条、`licenses/surfpet-MIT.txt`（MIT 全文），打包版收进 `THIRD-PARTY-NOTICES.txt`。surfpet 的立绘不在 MIT 里，仍然不能发布 |
 | 5 | 第一版不做 | Claude 娘素材转换工具、别家语音服务、自动下载 tosu（放第二批） |
 
 ### 8.1 程序形式的几种选法

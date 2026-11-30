@@ -2,7 +2,7 @@
  * 分图层皮肤（rig: "layered"）的渲染器。
  * 来源：surfpet（桌宠 feiyu-pet）https://github.com/Mieksido/surfpet 的 src/renderer/rig.ts，MIT 许可，
  *   Copyright (c) 2026 Derpyu520 and qq-bridge / QSH contributors（许可全文见 licenses/surfpet-MIT.txt）。
- * 改动：加了这段文件头注释。2026-11-20 核对过：和上游当前版本 a996e66 逐字节相同，只有换行符不同；
+ * 改动：加了这段文件头注释，另外修了下面几处 bug。2026-11-20 核对过：当时和上游 a996e66 逐字节相同，只有换行符不同；
  *   最早是从本机 feiyu-pet 0.2.3 安装包的 source map 还原出来的。
  *   2026-11-30 起修了几处上游的 bug（各处有注释，测试在 test/rig.test.mjs）：
  *   - 没写 tailPivot 时尾巴往上飘半个画布

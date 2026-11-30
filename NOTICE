@@ -23,7 +23,9 @@ TomoPet（原名 osu-pet）里不是从零写的部分，以及它们的授权�
 
    renderer/rig.ts                ← src/renderer/rig.ts（分图层皮肤 rig: "layered" 的渲染器）。
                                     最早从本机 feiyu-pet 0.2.3 安装包的 dist/renderer.js.map 还原；2026-11-20 和上游当前版本
-                                    （a996e66）核对过，代码逐字节相同（只有换行符不同）。改动：只加了文件头注释（来源和许可）。
+                                    （a996e66）核对过，当时代码逐字节相同（只有换行符不同）。改动：加了文件头注释（来源和许可）；
+                                    2026-11-30 起另外修了几处上游的 bug（没写 tailPivot 时尾巴的回退位置、mouth.warp 形变、
+                                    没有 mouth 图层时的张嘴叠加图、音效加载日志），详见 rig.ts 文件头。
    renderer/pet-entry.ts 的鼠标交互（拖动、摸头、点一下）参照了上游的 src/renderer/index.ts。
 
    2026-11-20 查清授权：surfpet 是公开仓库，和 SurfCore 同一作者，LICENSE 是标准 MIT（正文后面附的「第三方组件与合规边界」
