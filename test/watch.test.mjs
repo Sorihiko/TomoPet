@@ -44,6 +44,14 @@ const event = (kind, extra = {}) => ({
     assert.ok(rankOf('A').includes('评级 A，') && rankOf('').includes('评级 ?'), rankOf('A'));
   }
   assert.ok(watch.describeEvent(event('combo-break', { lostCombo: 312 })).includes('312 连断了（打到 50%）'));
+  // 打的过程中给游戏自己算的评级（用短的叫法），开局 / 结束不给（2026-11-30 用户：评级看 300 的比例，别从准确率推）
+  for (const kind of ['combo', 'combo-break', 'acc-drop', 'break', 'rank-up', 'rank-down']) {
+    const line = watch.describeEvent(event(kind, { rank: 'SH', lostCombo: 300, mark: 500, new100: 3, n100: 9, accFrom: 99, seconds: 6, from: 2, to: 1, players: 4 }));
+    assert.ok(line.includes('按现在的判定是 银S（游戏自己算的）。'), `${kind}：${line}`);
+  }
+  assert.ok(watch.describeEvent(event('combo', { rank: 'A', mark: 500 })).includes('按现在的判定是 A（游戏自己算的）'));
+  assert.ok(!watch.describeEvent(event('combo', { mark: 500 })).includes('判定是'), '读不到不写');
+  for (const kind of ['start', 'finish', 'fail', 'quit']) assert.ok(!watch.describeEvent(event(kind, { rank: 'A' })).includes('按现在的判定'), kind);
   // 模型省掉了连击数的单位（2026-11-20 真机气泡：「啊 998 断了」）：补上 combo；带了单位的、别的数不动。
   {
     const cb = { kind: 'combo-break', lostCombo: 998 };
@@ -517,7 +525,8 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   assert.ok(prompt.system.includes('SS 只有 100% 准确率才有') && prompt.system.includes('别说「稳住就能 SS」') && prompt.system.includes('有 miss 就拿不到 S 和 SS'), '2026-11-30：SS 要 100% 准确率（她说过「99acc 稳住就能SS了」）');
   assert.ok(prompt.system.includes('银S / 银SS 就是开了 HD 或 FL 拿的 S / SS，和 S / SS 同一档') && !prompt.system.includes('银色的'), '银色评级不是另一档');
   assert.ok(prompt.system.includes('全连（FC）是从头到尾连击没断过') && prompt.system.includes('漏接几个滑条尾') && prompt.system.includes('miss 0 不等于全连') && !prompt.system.includes('一个都没漏'), '全连的说法（2026-11-30 用户定的）');
-  assert.ok(prompt.system.includes('S 要没有 miss 而且很准（stable 是 300 占九成以上、50 不超过 1%，lazer 是准确率 95% 以上）') && prompt.system.includes('0 miss 不等于 S'), 'S 的条件（2026-11-30）');
+  assert.ok(prompt.system.includes('S 要没有 miss、300 占九成以上、50 不超过 1%') && prompt.system.includes('0 miss 不等于 S'), 'S 的条件（2026-11-30）');
+  assert.ok(prompt.system.includes('评级看的是 300 占的比例，不是准确率，别从准确率推评级') && prompt.system.includes('打的过程中给你的「按现在的判定是 X」照着说'), '评级的规则（2026-11-30 用户）');
   assert.ok(prompt.system.includes('打的过程中给的 pp 只算到现在打过的部分、打完会更高'), '打到一半的 pp 不是最终 pp');
   assert.ok(prompt.system.includes('BPM 是谱面的节拍快慢（不等于连着点的速度'), 'BPM 不等于连点速度');
   assert.ok(prompt.system.includes('SD / PF 是一失误就直接判失败的 mod'), 'SD / PF');

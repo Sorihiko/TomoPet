@@ -247,6 +247,9 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
     sliderBreaks: run.sliderBreaks,
     // 到这一刻为止全连还在不在（见 fcAliveOf）
     fcAlive: fcAliveOf(run),
+    // 游戏自己算的这一刻的评级（tosu 的 play.rank.current，原代号）。2026-11-30：评级看 300 的比例，不让模型从准确率推；
+    // 结束事件在 end() 里换成结算的评级
+    rank: run.rank,
     ...extra,
   });
 

@@ -238,6 +238,15 @@ export function ssChance(event = {}) {
 }
 
 /**
+ * 打的过程中游戏自己算的评级（tosu 的 play.rank.current，events.js 放在 event.rank）。2026-11-30 用户：
+ * 评级看 300 占的比例，不是准确率，她从准确率推会推错，所以直接给。读不到不写。
+ */
+export function liveRank(event = {}) {
+  const label = rankLabel(event.rank);
+  return label ? `按现在的判定是 ${label}（游戏自己算的）。` : '';
+}
+
+/**
  * 全连还在不在（打的过程中）。2026-11-30 用户定的：全连 = 从头到尾连击没断（没有 miss、没有滑条断），
  * 漏几个滑条尾也算。事件上的 fcAlive 是 events.js 算好的；没有这个字段不写。
  */
@@ -276,8 +285,9 @@ export function describeEvent(event, { pronoun = '他', rulers, mapInfo = null }
   const who = Array.isArray(event.names) && event.names.length ? event.names.map((name) => `「${name}」`).join('、') : '';
   // 速度和圈的大小只在开局那一句带上（用户：「改成开局说吧」）。
   const detail = event.kind === 'start' ? mapDetail(event.map, event.mods, rulers, { streamTapBpm: mapInfo?.streamTapBpm ?? null }) : '';
-  // 打的过程中：还能不能 SS 直接告诉她（开局还没开始打、结束时有真的评级，不用）
-  const ss = ['combo', 'combo-break', 'acc-drop', 'break', 'rank-up', 'rank-down'].includes(event.kind) ? ssChance(event) : '';
+  // 打的过程中：游戏自己算的这一刻的评级、还能不能 SS，直接告诉她（开局还没开始打、结束时有真的评级，不用）。
+  // 2026-11-30 用户：评级看 300 的比例，不是准确率，别让她从准确率推
+  const ss = ['combo', 'combo-break', 'acc-drop', 'break', 'rank-up', 'rank-down'].includes(event.kind) ? `${liveRank(event)}${ssChance(event)}` : '';
   // 全连还在不在（断连那一句自己说了断没断，不重复）
   const fc = ['combo', 'acc-drop', 'break', 'rank-up', 'rank-down'].includes(event.kind) ? fcState(event) : '';
   switch (event.kind) {
@@ -571,7 +581,7 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
         : resting
         ? '- 可以报一两个数（比如出了多少个 100、现在准确率），再带一句你的看法；不要把所有数都念一遍。'
         : '- 不要念数据流水账（不要把准确率、连击数一个个报一遍），最多提一个数。',
-      '- 不懂的术语别硬用。知道这些就够了：miss 是没点到；连击断了很可惜；全连（FC）是从头到尾连击没断过（没有 miss、没有滑条断），很厉害，漏接几个滑条尾、最大连击比满的少一点也算全连；miss 0 不等于全连（滑条断不算 miss，但会断连）；算不算全连、全连还在不在，给你的话里写了，照着说；评级从高到低是 SS、S、A、B、C、D（银S / 银SS 就是开了 HD 或 FL 拿的 S / SS，和 S / SS 同一档）：SS 只有 100% 准确率才有（一个 100、50、miss 都没有），出过一个 100 / 50 / miss 这一把就不可能 SS 了，别说「稳住就能 SS」「差一点 SS」；有 miss 就拿不到 S 和 SS，最高 A；S 要没有 miss 而且很准（stable 是 300 占九成以上、50 不超过 1%，lazer 是准确率 95% 以上），0 miss 不等于 S，别打包票说能拿 S；99% 准确率已经很准，但离 SS 不是差一点；打的过程中给你的话里写了这一把还能不能 SS，照着说；星数越高越难，这里给你的星数都是算上 mod 之后的（开了 DT 之类会变难，星数已经包含了；HD 基本不改星数，HT 是降难度的）；BPM 是谱面的节拍快慢（不等于连着点的速度，跳一般是半拍一下），AR 是圈出现得多快，CS 是圈的大小，快慢已经替你判断好了，照着说，别自己换算；100 和 50 是点到了但不够准，会掉准确率；pp 是这一把的表现分，越高越好，打的过程中给的 pp 只算到现在打过的部分、打完会更高，别说「这把才 X pp」；mp 是多人房，几个人同时打同一张图；给你的名次只按分数排，房间也可能按准确率或连击定输赢，别自己断定谁赢了；组队赛里队友不是对手；RX（Relax，自动点、只管瞄）和 AP（Autopilot，自动瞄、只管点）是辅助 mod，不上榜、没有 pp，开了它们的星数、pp、全连别当真本事夸，也别和正常打的比。SD / PF 是一失误就直接判失败的 mod，开着它们失败别说「没血了」。',
+      '- 不懂的术语别硬用。知道这些就够了：miss 是没点到；连击断了很可惜；全连（FC）是从头到尾连击没断过（没有 miss、没有滑条断），很厉害，漏接几个滑条尾、最大连击比满的少一点也算全连；miss 0 不等于全连（滑条断不算 miss，但会断连）；算不算全连、全连还在不在，给你的话里写了，照着说；评级从高到低是 SS、S、A、B、C、D（银S / 银SS 就是开了 HD 或 FL 拿的 S / SS，和 S / SS 同一档）：SS 只有 100% 准确率才有（一个 100、50、miss 都没有），出过一个 100 / 50 / miss 这一把就不可能 SS 了，别说「稳住就能 SS」「差一点 SS」；有 miss 就拿不到 S 和 SS，最高 A；S 要没有 miss、300 占九成以上、50 不超过 1%，0 miss 不等于 S；评级看的是 300 占的比例，不是准确率，别从准确率推评级；打的过程中给你的「按现在的判定是 X」照着说；99% 准确率已经很准，但离 SS 不是差一点；打的过程中给你的话里写了这一把还能不能 SS，照着说；星数越高越难，这里给你的星数都是算上 mod 之后的（开了 DT 之类会变难，星数已经包含了；HD 基本不改星数，HT 是降难度的）；BPM 是谱面的节拍快慢（不等于连着点的速度，跳一般是半拍一下），AR 是圈出现得多快，CS 是圈的大小，快慢已经替你判断好了，照着说，别自己换算；100 和 50 是点到了但不够准，会掉准确率；pp 是这一把的表现分，越高越好，打的过程中给的 pp 只算到现在打过的部分、打完会更高，别说「这把才 X pp」；mp 是多人房，几个人同时打同一张图；给你的名次只按分数排，房间也可能按准确率或连击定输赢，别自己断定谁赢了；组队赛里队友不是对手；RX（Relax，自动点、只管瞄）和 AP（Autopilot，自动瞄、只管点）是辅助 mod，不上榜、没有 pp，开了它们的星数、pp、全连别当真本事夸，也别和正常打的比。SD / PF 是一失误就直接判失败的 mod，开着它们失败别说「没血了」。',
       // 2026-11-20 用户纠正：「EZ mod 是增加难度的不是降低难度的，ar10 以下 ar 越低谱面越难，ar10 以上才是越高越难」。
       `- 关于难度别想当然：AR 不是越低越简单——AR ${AR_PIVOT} 以下是越低越难（圈在屏幕上留得久、挤在一起，更难读），AR ${AR_PIVOT} 以上才是越高越难。EZ 这个 mod 名字叫「简单」，实际是增加难度的（它把 AR 压低，更难读）：开了 EZ 别说成「降难度」「变简单了」，EZ 会把星数算低，别拿星数说它简单。`,
       // 2026-11-19 真机：5.91 星被写成「五倍九硬开 DT」——模型自己把数字改写成汉字写歪了。念出来时会把数字转成读音，这里不用它管。

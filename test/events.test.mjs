@@ -127,6 +127,15 @@ import { MAP, frame, kinds } from './fixtures.mjs';
   assert.deepEqual([quit.kind, quit.sliderBreaks, quit.fcAlive], ['quit', 2, false]);
 }
 {
+  // 打的过程中带上游戏自己算的评级（tosu 的 play.rank.current，2026-11-30 用户：评级看 300 的比例，别让她从准确率推）
+  const tracker = createOsuTracker();
+  const feed = (options, now) => tracker.feed(normalizeSnapshot(frame(options)), now);
+  feed({ time: 0 }, 0);
+  feed({ time: 20_000, score: 2, combo: 90, rank: 'SH' }, 1);
+  const [mark] = feed({ time: 30_000, score: 3, combo: 120, n100: 9, rank: 'B' }, 2);
+  assert.deepEqual([mark.kind, mark.rank], ['combo', 'B'], '连击关口带着这一刻的评级');
+}
+{
   // 重开：时间倒回去、分数清零。重开次数累计；重开后还是同一把的延续。
   const tracker = createOsuTracker();
   const feed = (options, now) => tracker.feed(normalizeSnapshot(frame(options)), now);
