@@ -294,12 +294,50 @@ await check('上次同步拷完文件后才失败（没发重载信号）：下�
   assert.equal(state().rev, before + 1, '补过之后不再重复');
 });
 
-await check('同时调两次 sync 只跑一次', async () => {
+await check('同时调好几次 sync：不并行跑；跑的时候来的调用合并成跑完后再跑一次', async () => {
   let calls = 0;
-  const slow = make({ findTosu: async () => { calls += 1; await new Promise((ok) => setTimeout(ok, 20)); return path.join(tosuDir, 'tosu.exe'); } });
-  const [a, b] = await Promise.all([slow.sync(), slow.sync()]);
-  assert.equal(calls, 1);
-  assert.equal(a, b);
+  let running = 0;
+  let overlap = false;
+  const slow = make({ findTosu: async () => { calls += 1; running += 1; if (running > 1) overlap = true; await new Promise((ok) => setTimeout(ok, 20)); running -= 1; return path.join(tosuDir, 'tosu.exe'); } });
+  const [a, b, c] = await Promise.all([slow.sync(), slow.sync(), slow.sync()]);
+  assert.equal(calls, 2, '第一次 + 合并后的一次');
+  assert.equal(overlap, false);
+  assert.ok(a.ok && b.ok);
+  assert.equal(b, c, '后来的两次拿同一个结果');
+  assert.equal((await slow.sync()).ok, true, '跑完之后再调照常跑');
+  assert.equal(calls, 3);
+});
+
+await check('复核：找 tosu 的时候换了皮肤 / 点了「重新装进 tosu」——后来的调用拿到的是按新设置、带 force 跑的结果', async () => {
+  const saved = cfg;
+  let release = null;
+  const slow = make({ findTosu: () => new Promise((ok) => { release = () => ok(path.join(tosuDir, 'tosu.exe')); }) });
+  try {
+    cfg = { ...cfg, skinId: 'skin-a' };
+    await make().sync();
+    // 第一次还在找 tosu（读的是 skin-a）时换成 skin-b，再点一次同步。真程序里 config() 每次给一份新的，这里也换整个对象
+    const first = slow.sync();
+    cfg = { ...cfg, skinId: 'skin-b' };
+    const second = slow.sync();
+    release();
+    await first;
+    await new Promise((ok) => setTimeout(ok, 0));
+    release();
+    const r = await second;
+    assert.equal(r.skinId, 'skin-b');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'skin', 'manifest.json'), 'utf8')).id, 'skin-b');
+    // 皮肤没换，只是 force：正在跑的那次没 force，后来那次要真的重拷
+    const third = slow.sync();
+    fs.rmSync(path.join(dir, 'skin', 'art', 'b.png'));
+    const forced = slow.sync({ force: true });
+    release();
+    await third;
+    await new Promise((ok) => setTimeout(ok, 0));
+    release();
+    assert.equal((await forced).ok, true);
+    assert.equal(fs.existsSync(path.join(dir, 'skin', 'art', 'b.png')), true, 'force 没被吞掉');
+  } finally { cfg = saved; }
+  await make().sync();
 });
 
 await check('SurfCore 的小鲸鱼最近 30 分钟在 tosu 里开过口：status().otherWatcher 带出来；太久以前 / 没开过口 / 文件坏了都不算', async () => {

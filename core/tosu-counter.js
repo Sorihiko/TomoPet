@@ -194,7 +194,8 @@ export function createTosuCounter({ config = () => ({}), resolveSkin, findTosu =
   let staticDir = '';
   let lastSync = null;
   let lastError = null;
-  let syncing = null;
+  let syncing = null;   // 正在跑的那次
+  let queued = null;    // 跑的时候又来了调用：{ force, promise }，跑完再跑一次
 
   const counterDir = () => (staticDir ? path.join(staticDir, COUNTER_FOLDER) : '');
   const urls = () => { const base = tosuHttpBase((config() || {}).tosuUrl); return { url: `${base}/${COUNTER_FOLDER}/`, subtitleUrl: `${base}/${SUBTITLE_FOLDER}/` }; };
@@ -228,10 +229,23 @@ export function createTosuCounter({ config = () => ({}), resolveSkin, findTosu =
     return { ok: true, tosuDir: path.dirname(exe) };
   }
 
-  /** 装 / 更新 counter 文件夹，拷皮肤。返回 { ok, dir, url, subtitleUrl, skinId, changed } 或失败。 */
-  async function sync({ force = false } = {}) {
-    if (syncing) return syncing;
-    syncing = (async () => {
+  /**
+   * 装 / 更新 counter 文件夹，拷皮肤。返回 { ok, dir, url, subtitleUrl, skinId, changed } 或失败。
+   * 不并行跑；跑的时候又来的调用（不管几次）合并成跑完后再跑一次，force 取其中任一个。
+   * 2026-11-30 复核：原来直接把正在跑的那次交出去——那次在找 tosu（PowerShell，几百毫秒）之前就读了设置，
+   * 连点两套皮肤时 OBS 里停在第一套；「重新装进 tosu」也可能拿到一次没 force 的结果。
+   */
+  function sync({ force = false } = {}) {
+    if (!syncing) return start(force);
+    if (queued) { queued.force = queued.force || force; return queued.promise; }
+    const next = { force };
+    next.promise = syncing.then(() => {}, () => {}).then(() => { queued = null; return start(next.force); });
+    queued = next;
+    return next.promise;
+  }
+
+  function start(force) {
+    const run = (async () => {
       const cfg = config() || {};
       if (cfg.enabled === false) {
         // 自己的 OBS 角色关着也要知道 static 在哪：看 SurfCore 的小鲸鱼是不是也在说（otherWatcher）。什么都不写。
@@ -294,7 +308,11 @@ export function createTosuCounter({ config = () => ({}), resolveSkin, findTosu =
         return lastError;
       }
     })();
-    try { return await syncing; } finally { syncing = null; }
+    syncing = run;
+    // 排着队的那次接手前 syncing 不清空：免得这中间新来的调用另起一次、和它并行跑
+    const clear = () => { if (syncing === run && !queued) syncing = null; };
+    run.then(clear, clear);
+    return run;
   }
 
   /**
