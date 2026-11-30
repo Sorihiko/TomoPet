@@ -381,4 +381,25 @@ function fakeElectron({ loadFails = false, cursor = { x: 500, y: 500 } } = {}) {
   pet.destroy();
 }
 
+// ── 桌面角色：窗口关着时打完了图，重开不能补发打图中那一帧（2026-11-30 复核）──────
+{
+  const e = fakeElectron();
+  const cfg = { enabled: true, skin: 'a', scale: 0.4, hud: true, hudCurve: false, x: null, y: null };
+  const skin = { ok: true, id: 'a', manifest: { canvas: { w: 512, h: 512 } } };
+  const pet = createPetWindow({ electron: e, config: () => ({ ...cfg }), resolveSkin: () => skin, pageUrl: 'x', preload: 'p' });
+  pet.sync();
+  e.windows[0].finishLoad();
+  assert.equal(pet.hud({ on: true, pp: 312, n100: 3, progress: 0.5 }), true);
+  // 打图中在托盘里藏起她；之后 tosu 断了，watch.js 发 on:false 收环
+  cfg.enabled = false;
+  pet.sync();
+  assert.equal(pet.hud({ on: false }), false, '窗口关着：不发');
+  cfg.enabled = true;
+  pet.sync();
+  e.windows[1].finishLoad();
+  pet.hudReady();
+  assert.deepEqual(e.windows[1].sent.filter((m) => m[0] === 'pet:hud').at(-1)[1].on, false, '补发的是最新那帧（环收着），不是打图中那一帧');
+  pet.destroy();
+}
+
 console.log('windows: ok');

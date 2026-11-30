@@ -212,7 +212,6 @@ export function createPetWindow({ electron, config, savePosition = () => {}, res
    * 设置里关了、窗口没开就不发；和上一次一样也不发。
    */
   function hud(data = {}) {
-    if (!alive() || !ready || !loaded?.hud) return false;
     const clean = {
       on: data.on === true,
       pp: Math.max(0, Math.round(Number(data.pp) || 0)),
@@ -222,7 +221,9 @@ export function createPetWindow({ electron, config, savePosition = () => {}, res
       miss: Math.max(0, Math.round(Number(data.miss) || 0)),
       progress: Number.isFinite(Number(data.progress)) && data.progress !== null ? Math.round(Math.max(0, Math.min(1, Number(data.progress))) * 1000) / 1000 : null,
     };
+    // 窗口没开时也记下最新的一帧（2026-11-30 复核：原来丢掉打完那帧 on:false，重开后补发的是打图中那一帧，环一直挂着）
     lastHudData = clean;
+    if (!alive() || !ready || !loaded?.hud) return false;
     const key = JSON.stringify(clean);
     if (key === lastHud) return false;
     lastHud = key;
