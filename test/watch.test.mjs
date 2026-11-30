@@ -69,6 +69,11 @@ const event = (kind, extra = {}) => ({
   assert.ok(watch.describeEvent(event('combo', { mark: 500 })).includes('连击刚过 500'));
   assert.ok(watch.describeEvent(event('retry', { retries: 6, before: { progress: 0.8, acc: 95, miss: 4 } })).includes('第 6 次重开') && watch.describeEvent(event('retry', { retries: 6, before: { progress: 0.8 } })).includes('打到 80%'));
   assert.ok(watch.describeEvent(event('fail')).includes('没血了'));
+  // 开着 PF / SD 失败是一失误就判失败，不是没血了（2026-11-30）
+  assert.ok(watch.describeEvent(event('fail', { mods: 'PF', miss: 0 })).includes('开着 PF（Perfect：出一个不是 300 的') && !watch.describeEvent(event('fail', { mods: 'PF' })).includes('，没血了'));
+  assert.ok(watch.describeEvent(event('fail', { mods: 'SDDT' })).includes('开着 SD（Sudden Death'));
+  assert.ok(watch.describeEvent(event('fail', { mods: 'SDPF' })).includes('开着 PF'), 'SDPF 按 PF 说');
+  assert.ok(watch.describeEvent(event('fail', { mods: 'HDDT' })).includes('，没血了，失败（打到 50%）'));
   // 退出：照真的进度说（2026-11-30，真机有打到 89%、92% 才退的，原来一律「打到一半」）
   assert.ok(watch.describeEvent(event('quit')).includes('，打到一半左右退出了（打到 50%）'));
   assert.ok(watch.describeEvent(event('quit', { progress: 0.92 })).includes('都快打完了，却退出了（打到 92%）'));
@@ -481,6 +486,7 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
   assert.ok(prompt.system.includes('S 要没有 miss 而且很准（stable 是 300 占九成以上、50 不超过 1%，lazer 是准确率 95% 以上）') && prompt.system.includes('0 miss 不等于 S'), 'S 的条件（2026-11-30）');
   assert.ok(prompt.system.includes('打的过程中给的 pp 只算到现在打过的部分、打完会更高'), '打到一半的 pp 不是最终 pp');
   assert.ok(prompt.system.includes('BPM 是谱面的节拍快慢（不等于连着点的速度'), 'BPM 不等于连点速度');
+  assert.ok(prompt.system.includes('SD / PF 是一失误就直接判失败的 mod'), 'SD / PF');
   assert.ok(prompt.system.includes('RX（Relax，自动点、只管瞄）') && prompt.system.includes('别当真本事夸'), 'RX / AP 的规则');
   assert.ok(prompt.system.includes('照上面给的阿拉伯数字写') && prompt.system.includes('不要改写成汉字'), '真机：5.91 星被模型写成「五倍九」');
   assert.ok(prompt.system.includes('AR 10 以下是越低越难') && prompt.system.includes('AR 10 以上才是越高越难') && prompt.system.includes('EZ 这个 mod 名字叫「简单」，实际是增加难度的') && prompt.system.includes('别说成「降难度」') && prompt.system.includes('别拿星数说它简单'), '2026-11-20 用户纠正：EZ 是加难度的；AR 10 以下越低越难');
