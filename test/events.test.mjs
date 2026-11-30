@@ -339,7 +339,7 @@ import { MAP, frame, kinds } from './fixtures.mjs';
   }
   const snap = normalizeSnapshot(frame({ n100: 14, n50: 2, isBreak: true, pp: 142.6, board: [['OWNER', 5], ['RIVAL_A', 9], ['', 3]] }));
   assert.deepEqual([snap.play.n100, snap.play.n50, snap.map.isBreak, snap.play.pp], [14, 2, true, 143]);
-  assert.deepEqual(snap.board, [{ name: 'OWNER', score: 5, failed: false }, { name: 'RIVAL_A', score: 9, failed: false }], '没名字的那一行不要');
+  assert.deepEqual(snap.board, [{ name: 'OWNER', score: 5, failed: false, team: 0 }, { name: 'RIVAL_A', score: 9, failed: false, team: 0 }], '没名字的那一行不要');
 
   // 突然掉准度：十来秒里多出 5 个以上不准的，而且准确率掉了 0.6 个点以上。
   {
@@ -392,7 +392,7 @@ import { MAP, frame, kinds } from './fixtures.mjs';
     assert.deepEqual([kinds(start), start[0].multi], [['start'], true]);
     assert.deepEqual(kinds(feed({ time: 3000, score: 10, board: board(10, 900, 5) }, 2000)), [], '开头分数都很低，名次乱跳，不看');
     feed({ time: 20_000, score: 100_000, board: board(100_000, 120_000, 80_000) }, 10_000);
-    assert.deepEqual(tracker.current().place, { rank: 2, players: 3 });
+    assert.deepEqual(tracker.current().place, { rank: 2, players: 3, byScore: true, team: null });
     // 闪一下又回去：不算。
     feed({ time: 21_000, score: 101_000, board: board(101_000, 121_000, 102_000) }, 11_000);
     assert.deepEqual(kinds(feed({ time: 22_000, score: 105_000, board: board(105_000, 122_000, 103_000) }, 12_000)), []);
@@ -408,7 +408,7 @@ import { MAP, frame, kinds } from './fixtures.mjs';
     assert.deepEqual([kinds(up), up[0].from, up[0].to, up[0].names.sort()], [['rank-up'], 3, 1, ['RIVAL_A', 'RIVAL_B']]);
     // 结束：带上名次（多人房的结算界面是 rankingVs）。
     const finish = feed({ state: 14, board: board(205_000, 131_000, 121_000), results: { rank: 'A', score: 205_000, accuracy: 96, hits: { 0: 3 }, maxCombo: 300 } }, 40_000);
-    assert.deepEqual([kinds(finish), finish[0].place, finish[0].multi], [['finish'], { rank: 1, players: 3 }, true]);
+    assert.deepEqual([kinds(finish), finish[0].place, finish[0].multi], [['finish'], { rank: 1, players: 3, byScore: true, team: null }, true]);
 
     // 榜上没有他自己那一行也算得出名次（拿他的分数和别人比）。
     assert.deepEqual([standingOf(normalizeSnapshot(frame({ score: 50, board: [['RIVAL_A', 90], ['RIVAL_B', 10]] }))).rank, standingOf(normalizeSnapshot(frame({ score: 50, board: [['RIVAL_A', 90], ['RIVAL_B', 10]] }))).players], [2, 3]);
@@ -422,6 +422,24 @@ import { MAP, frame, kinds } from './fixtures.mjs';
     solo.feed(normalizeSnapshot(frame({ time: 40_000, score: 900_000, board: board(900_000, 500_000, 400_000) })), 20_000);
     assert.deepEqual(kinds(solo.feed(normalizeSnapshot(frame({ time: 45_000, score: 950_000, board: board(950_000, 500_000, 400_000) })), 25_000)), []);
     assert.equal(solo.feed(normalizeSnapshot(frame({ state: 7, results: { rank: 'S', score: 1 } })), 30_000)[0].place, null);
+    // 组队赛（2026-11-30）：只和对面队的人比名次，队友超过他不算「被超」；带两队总分差和队友名字
+    const teams = (mine, mate, a, b) => [['OWNER', mine, 1], ['MATE', mate, 1], ['RIVAL_A', a, 2], ['RIVAL_B', b, 2]];
+    const vs = standingOf(normalizeSnapshot(frame({ score: 500_000, board: teams(500_000, 900_000, 480_000, 300_000) })));
+    assert.deepEqual([vs.rank, vs.players, vs.ahead, vs.team, vs.byScore], [1, 3, [], { margin: 620_000, mates: ['MATE'] }, true]);
+    const tv = createOsuTracker();
+    const tfeed = (options, now) => tv.feed(normalizeSnapshot(frame(options)), now);
+    tfeed({ state: 12 }, 0);
+    tfeed({ time: 0, board: teams(0, 0, 0, 0) }, 1000);
+    tfeed({ time: 20_000, score: 100_000, board: teams(100_000, 90_000, 80_000, 70_000) }, 10_000);
+    tfeed({ time: 25_000, score: 110_000, board: teams(110_000, 150_000, 85_000, 75_000) }, 15_000);
+    assert.deepEqual(kinds(tfeed({ time: 28_000, score: 120_000, board: teams(120_000, 160_000, 90_000, 80_000) }, 18_000)), [], '队友超过他不算被超');
+    tfeed({ time: 30_000, score: 125_000, board: teams(125_000, 165_000, 130_000, 82_000) }, 20_000);
+    const passed = tfeed({ time: 33_000, score: 126_000, board: teams(126_000, 166_000, 131_000, 83_000) }, 23_000);
+    assert.deepEqual([kinds(passed), passed[0].names, passed[0].to, passed[0].players, passed[0].team], [['rank-down'], ['RIVAL_A'], 2, 3, { margin: 78_000, mates: ['MATE'] }]);
+    const [tdone] = tfeed({ state: 14, board: teams(300_000, 200_000, 250_000, 100_000), results: { rank: 'A', score: 300_000, accuracy: 96, hits: { 0: 3 }, maxCombo: 300 } }, 40_000);
+    assert.deepEqual(tdone.place, { rank: 2, players: 3, byScore: true, team: { margin: 78_000, mates: ['MATE'] } }, '结束时带最后看到的总分差');
+    // 榜上没有他自己那一行：认不出他在哪队，照个人赛算
+    assert.equal(standingOf(normalizeSnapshot(frame({ score: 5, board: [['MATE', 9, 1], ['RIVAL_A', 3, 2]] }))).team, null);
     // 从多人房出来再去单人：不沿用「多人」。
     const mixed = createOsuTracker();
     mixed.feed(normalizeSnapshot(frame({ state: 12 })), 0);

@@ -120,11 +120,13 @@ export function normalizeSnapshot(raw) {
     // 难度曲线（tosu 算好的：每段约 400 毫秒一个峰值，aim / speed / reading 等几条；xaxis 是真实毫秒，开 DT 时要乘回倍速）。
     // 只是引用，不拷贝；难段预告拿它补漏（core/heads-up.js）
     graph: raw.performance?.graph && Array.isArray(raw.performance.graph.series) && Array.isArray(raw.performance.graph.xaxis) ? raw.performance.graph : null,
-    // 游戏里左边那一列分数：多人房里是同房的人，单人时是排行榜上别人的旧成绩。只留名字和分数。
+    // 游戏里左边那一列分数：多人房里是同房的人，单人时是排行榜上别人的旧成绩。只留名字、分数、队伍。
+    // team：tosu 的队伍编号（组队赛里两队不同；个人赛 / 老版本没有是 0）
     board: (Array.isArray(raw.leaderboard) ? raw.leaderboard : []).slice(0, 64).map((slot) => ({
       name: text(slot?.name, 40),
       score: num(slot?.score),
       failed: slot?.isFailed === true,
+      team: Math.max(0, Math.trunc(num(slot?.team))),
     })).filter((slot) => slot.name),
     results: {
       score: num(results.score),
@@ -148,14 +150,26 @@ export function progressOf(map, timeLive = map?.timeLive) {
 /**
  * 多人房里他现在第几。不靠榜上有没有他自己那一行（不同版本的 tosu 不一定带），
  * 直接拿他的分数和别人的比：第几 = 1 + 分数比他高的人数。
+ * 只按分数排：房间按准确率 / 连击定输赢 tosu 读不到，所以带 byScore（2026-11-30）。
+ * 组队赛（榜上有他自己那一行、带队伍编号，而且有别的队）：只和对面队的人比，队友不算名次；
+ * team 里是两队总分差（他这队减对面）和队友名字。认不出他在哪队时照个人赛算。
  */
 export function standingOf(snapshot) {
   const mine = [snapshot.player, snapshot.me].filter(Boolean);
-  const others = snapshot.board.filter((slot) => !mine.includes(slot.name));
+  const all = snapshot.board.filter((slot) => !mine.includes(slot.name));
+  const myTeam = snapshot.board.find((slot) => mine.includes(slot.name))?.team || 0;
+  const teamMode = myTeam > 0 && all.some((slot) => slot.team > 0 && slot.team !== myTeam);
+  const mates = teamMode ? all.filter((slot) => slot.team === myTeam) : [];
+  const others = teamMode ? all.filter((slot) => slot.team !== myTeam) : all;
   if (!others.length) return null;
   const ahead = others.filter((slot) => slot.score > snapshot.play.score);
-  return { rank: ahead.length + 1, players: others.length + 1, ahead: ahead.map((slot) => slot.name), others };
+  const sum = (slots) => slots.reduce((total, slot) => total + slot.score, 0);
+  const team = teamMode ? { margin: snapshot.play.score + sum(mates) - sum(others), mates: mates.map((slot) => slot.name) } : null;
+  return { rank: ahead.length + 1, players: others.length + 1, ahead: ahead.map((slot) => slot.name), others, byScore: true, team };
 }
+
+/** 给事件带的名次（结束时、状态页）。team 用最近一帧的总分差。 */
+const placeOf = (place, team) => ({ rank: place.rank, players: place.players, byScore: true, team: team ?? place.team ?? null });
 
 /** 满分的评级（带 HD / FL 的写法也算）：这种一把的分数是固定的，见 createOsuTracker 里的 finishes。 */
 const PERFECT_RANKS = new Set(['X', 'XH', 'SS', 'SSH']);
@@ -275,6 +289,8 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
       // 多人房名次：place 是已经报过的名次；pending 是刚变、还没稳住的。
       place: null,
       pending: null,
+      // 组队赛：最近一帧的两队总分差（名次没变时 place 不更新，总分差要每帧跟着走）
+      team: null,
     };
   }
 
@@ -323,6 +339,7 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
     if (!run.multi) return null;
     const standing = standingOf(snapshot);
     if (!standing) return null;
+    run.team = standing.team;
     // 开头大家分数都很低，名次乱跳：打过一小段再开始看。
     if (!(run.progress > 0.08)) { run.place = standing; run.pending = null; return null; }
     if (!run.place) { run.place = standing; return null; }
@@ -335,7 +352,7 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
     const up = standing.rank < before.rank;
     // 被谁超了：现在排在他前面、之前不在前面的人。超了谁：之前在他前面、现在不在了的人。
     const names = up ? before.ahead.filter((name) => !standing.ahead.includes(name)) : standing.ahead.filter((name) => !before.ahead.includes(name));
-    return { kind: up ? 'rank-up' : 'rank-down', from: before.rank, to: standing.rank, players: standing.players, names: names.slice(0, 3) };
+    return { kind: up ? 'rank-up' : 'rank-down', from: before.rank, to: standing.rank, players: standing.players, names: names.slice(0, 3), team: standing.team };
   }
 
   function end(snapshot, now) {
@@ -354,7 +371,7 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
     const reachedEnd = (run.map.objects > 0 && judged >= run.map.objects) || (run.progress !== null && run.progress >= 1);
     // 有 tosu 的失败标记就只信它（开了 NoFail 时血条到 0 不算失败）；没有才看血条。
     const failed = run.failFlagSeen ? run.failed : run.hpZero;
-    const place = run.multi && run.place ? { rank: run.place.rank, players: run.place.players } : null;
+    const place = run.multi && run.place ? placeOf(run.place, run.team) : null;
     if (snapshot.state === 'results' || (reachedEnd && !failed)) {
       const miss = hasResults ? results.miss : run.miss;
       const maxCombo = hasResults ? Math.max(results.maxCombo, 0) || run.peakCombo : run.peakCombo;
@@ -457,7 +474,7 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
         else if (!resting && run.inBreak) events.push(base('break-end', now));
         run.inBreak = resting;
         const moved = rankChange(snapshot, now);
-        if (moved) events.push(base(moved.kind, now, { from: moved.from, to: moved.to, players: moved.players, names: moved.names }));
+        if (moved) events.push(base(moved.kind, now, { from: moved.from, to: moved.to, players: moved.players, names: moved.names, byScore: true, team: moved.team }));
       }
     }
     prevState = snapshot.state;
@@ -470,7 +487,7 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
     return {
       map: mapInfo(run.map), mods: run.mods, replay: run.replay, multi: run.multi, retries: run.retries, progress: run.progress,
       acc: run.acc, miss: run.miss, combo: run.combo, peakCombo: run.peakCombo, startedAt: run.startedAt,
-      place: run.multi && run.place ? { rank: run.place.rank, players: run.place.players } : null,
+      place: run.multi && run.place ? placeOf(run.place, run.team) : null,
     };
   }
 

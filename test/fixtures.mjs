@@ -4,7 +4,7 @@ export const frame = ({ state = 2, time = 0, score = 0, acc = 100, hp = 200, mis
   state: { number: state, name: { 0: 'menu', 2: 'play', 5: 'selectPlay', 7: 'resultScreen', 12: 'matchSetup', 14: 'rankingVs' }[state] ?? 'unknown' },
   profile: { name: me },
   beatmap: { ...map, isBreak, time: { ...map.time, live: time } },
-  ...(board ? { leaderboard: board.map(([name, slotScore]) => ({ name, score: slotScore, isFailed: false })) } : {}),
+  ...(board ? { leaderboard: board.map(([name, slotScore, team]) => ({ name, score: slotScore, isFailed: false, ...(team ? { team } : {}) })) } : {}),
   play: { ...(failed === undefined ? {} : { failed }), playerName: player, score, accuracy: acc, healthBar: { normal: hp }, hits: { 0: miss, 300: n300, 100: n100, 50: n50, sliderBreaks: sb }, combo: { current: combo, max: maxCombo }, mods: { name: mods }, rank: { current: 'A' }, pp: { current: pp } },
   resultsScreen: results ?? {},
 });
