@@ -125,19 +125,56 @@ import { MAP, frame, kinds } from './fixtures.mjs';
   const quick = createOsuTracker();
   for (const at of [0, 10]) {
     quick.feed(normalizeSnapshot(frame({ time: 0 })), at);
-    quick.feed(normalizeSnapshot(frame({ time: 100_500, score: 777_777, combo: 400, maxCombo: 400, acc: 96 })), at + 1);
+    quick.feed(normalizeSnapshot(frame({ time: 100_500, score: 777_777, combo: 400, maxCombo: 400, miss: 2, acc: 96 })), at + 1);
     const [done] = quick.feed(normalizeSnapshot(frame({ state: 5 })), at + 2);
     assert.deepEqual([done.kind, done.replay], ['finish', at === 10], `第 ${at / 10 + 1} 遍`);
   }
   // 别的图上同样的分数不算。
   const other = createOsuTracker();
   other.feed(normalizeSnapshot(frame({ time: 0 })), 0);
-  other.feed(normalizeSnapshot(frame({ time: 100_500, score: 777_777, combo: 400, maxCombo: 400 })), 1);
+  other.feed(normalizeSnapshot(frame({ time: 100_500, score: 777_777, combo: 400, maxCombo: 400, miss: 2 })), 1);
   other.feed(normalizeSnapshot(frame({ state: 5 })), 2);
   const OTHER = { ...MAP, checksum: 'other' };
   other.feed(normalizeSnapshot(frame({ time: 0, map: OTHER })), 3);
-  other.feed(normalizeSnapshot(frame({ time: 100_500, map: OTHER, score: 777_777, combo: 400, maxCombo: 400 })), 4);
+  other.feed(normalizeSnapshot(frame({ time: 100_500, map: OTHER, score: 777_777, combo: 400, maxCombo: 400, miss: 2 })), 4);
   assert.equal(other.feed(normalizeSnapshot(frame({ state: 5, map: OTHER })), 5)[0].replay, false);
+  // 同一张图同样的分数，但 miss / 最大连击 / mod 不一样：是另打的一把，不是回放。
+  const near = createOsuTracker();
+  const nearOnce = (at, options) => {
+    near.feed(normalizeSnapshot(frame({ time: 0, mods: options.mods })), at);
+    near.feed(normalizeSnapshot(frame({ time: 100_500, score: 777_777, combo: 400, maxCombo: 400, miss: 2, ...options })), at + 1);
+    return near.feed(normalizeSnapshot(frame({ state: 5 })), at + 2)[0];
+  };
+  nearOnce(0, {});
+  assert.equal(nearOnce(10, { miss: 3 }).replay, false, 'miss 不一样');
+  assert.equal(nearOnce(20, { maxCombo: 399, combo: 399 }).replay, false, '最大连击不一样');
+  assert.equal(nearOnce(30, { mods: 'HD' }).replay, false, 'mod 不一样');
+  assert.equal(nearOnce(40, { mods: 'HD' }).replay, true, '全都一样才算回放');
+}
+{
+  // 同一张图连着打两把 SS（复核 2026-11-30）：SS 的分数是固定的，两把分数一模一样，可都是真打的。
+  // 原来第二把被当成看自己的回放：成绩没记、结束那句没说、全连的姿势也没了。
+  const tracker = createOsuTracker();
+  const feed = (options, now) => tracker.feed(normalizeSnapshot(frame(options)), now);
+  const RESULTS = { score: 1_000_000, accuracy: 100, hits: { 0: 0 }, maxCombo: 800, rank: 'X', pp: { current: 250 } };
+  const ssOnce = (at) => {
+    feed({ time: 0 }, at);
+    feed({ time: 50_000, score: 500_000, combo: 400 }, at + 1);
+    feed({ time: 100_900, score: 1_000_000, combo: 800, maxCombo: 800 }, at + 2);
+    return feed({ state: 7, time: 101_500, results: RESULTS }, at + 3);
+  };
+  const first = ssOnce(0);
+  assert.deepEqual([kinds(first), first[0].replay, first[0].fullCombo], [['finish'], false, true]);
+  const second = ssOnce(10);
+  assert.deepEqual([kinds(second), second[0].replay, second[0].fullCombo], [['finish'], false, true], '再 SS 一遍也是真打');
+  // 没等到结算界面的数（只看打图时的帧：没 miss、没 100 / 50、没断滑条）也一样。
+  const quick = createOsuTracker();
+  for (const at of [0, 10]) {
+    quick.feed(normalizeSnapshot(frame({ time: 0 })), at);
+    quick.feed(normalizeSnapshot(frame({ time: 100_500, score: 1_000_000, combo: 800, maxCombo: 800 })), at + 1);
+    const [done] = quick.feed(normalizeSnapshot(frame({ state: 5 })), at + 2);
+    assert.deepEqual([done.kind, done.replay], ['finish', false], `第 ${at / 10 + 1} 遍 SS`);
+  }
 }
 {
   // 失败画面上直接点重开（stable 的失败画面还是「打图」界面）：先报失败，再报重开。
