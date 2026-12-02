@@ -64,7 +64,7 @@ export async function runSmoke({ outDir, app, BrowserWindow, openSettings, pet, 
     fs.writeFileSync(path.join(outDir, 'settings-snapshot.html'), await win.webContents.executeJavaScript(`(() => { const d = document.documentElement.cloneNode(true); d.querySelectorAll('script').forEach((s) => s.remove()); return '<!doctype html>\\n' + d.outerHTML; })()`));
     // 设置窗口是分页的（2026-11-20 改版）：每一页切过去截一张；顺便核对一次只显示一页、页签跟着亮。
     const pages = {};
-    for (const page of ['overview', 'pet', 'watch', 'persona', 'llm', 'tts', 'obs', 'advanced']) {
+    for (const page of ['overview', 'pet', 'watch', 'persona', 'llm', 'tts', 'obs', 'live', 'advanced']) {
       await win.webContents.executeJavaScript(`location.hash = '#${page}'; 0`);
       await wait(page === 'pet' ? 900 : 350);
       pages[page] = await win.webContents.executeJavaScript(`({ visible: [...document.querySelectorAll('main > .page')].filter((s) => !s.hidden).map((s) => s.dataset.page), active: [...document.querySelectorAll('#pages-nav a.active')].map((a) => a.dataset.page), brokenImages: [...document.querySelectorAll('main img')].filter((i) => !i.hidden && i.complete && i.naturalWidth === 0 && i.getAttribute('src')).length,

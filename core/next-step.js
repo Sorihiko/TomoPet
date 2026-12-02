@@ -3,7 +3,7 @@
  * 设置窗口最上面那一块显示它；每条都带 code（机器读）、text（哪里不对）、hint（现在该点什么）、section（跳到设置的哪一块）。
  * 失败不能只写日志——这里就是「看得见」的那一处。
  */
-export function nextSteps(status, { rendererBuilt = true, secretsEncrypted = true, logoFound = true } = {}) {
+export function nextSteps(status, { rendererBuilt = true, secretsEncrypted = true, logoFound = true, live = null, liveConfig = null } = {}) {
   const steps = [];
   const add = (level, section, failure, fallbackText) => {
     if (!failure && !fallbackText) return;
@@ -45,8 +45,49 @@ export function nextSteps(status, { rendererBuilt = true, secretsEncrypted = tru
   if (status.counter?.lastSync?.skinFallback && !status.pet?.fallback) add('warn', 'pet', status.counter.lastSync.skinFallback);
   if (status.overlay?.lastError) add('warn', 'watch', status.overlay.lastError);
   if (status.lastError) add('warn', 'status', { ...status.lastError, error: `上一次没说成：${status.lastError.error}` });
+  liveSteps(add, live, liveConfig);
   if (!status.persona?.personaChars) add('info', 'persona', { code: 'persona.empty', error: '人设还是空的', hint: '点「打开 persona.md」写几句她是谁、怎么说话；不写她就只按默认的口气说。' });
   if (!secretsEncrypted) add('warn', 'llm', { code: 'config.plain-secrets', error: '这台电脑上系统加密不可用，API Key 是明文存在 config.json 里的', hint: '别把数据目录发给别人；能用系统加密的环境（正常登录的 Windows 账户）下重新填一次 Key 就会加密。' });
   if (!logoFound) add('info', 'about', { code: 'app.no-logo', error: '还没放 logo，托盘图标是空白的', hint: '把 logo 图片存成项目文件夹里的 assets/logo.png，重开程序。' });
   return steps;
+}
+
+// 连接上出的错里，这些是「等一会儿它自己会重试」的：只提醒，不算出错
+const LIVE_RETRYING = new Set(['live.busy', 'live.rate-limit', 'live.network', 'live.signer-down']);
+
+/**
+ * 直播间（B 站开放平台）的几条：只在「读直播间弹幕」开着时说。都跳到「直播」页。
+ * 先按设置看缺什么（身份码 / 自己的 key / 签名服务还没开通），缺的补齐了再报连接上真出的错（bili-open 的 status().error）。
+ * live：api.js 的 state().live（bili-open 的状态 + chat + serviceReady）；liveConfig：publicView 里的 live 段（密钥只有 has*）。
+ */
+function liveSteps(add, live, liveConfig) {
+  if (!liveConfig || liveConfig.enabled !== true) return;
+  if (!live) {
+    add('error', 'live', { code: 'live.unavailable', error: '「读直播间弹幕」开着，但这个版本没有接 B 站直播间', hint: '重开程序试试；还是这样就更新到最新版。' });
+    return;
+  }
+  const missing = [];
+  if (!liveConfig.hasCode) {
+    missing.push('live.no-code');
+    add('warn', 'live', { code: 'live.no-code', error: '「读直播间弹幕」开着，但还没填身份码', hint: '在「直播」页填身份码：B 站「直播中心 → 我的直播间」或直播姬里能找到。' });
+  }
+  if (liveConfig.signer === 'local') {
+    if (!(liveConfig.appId && liveConfig.accessKeyId && liveConfig.hasAccessKeySecret)) {
+      missing.push('live.no-key');
+      add('error', 'live', { code: 'live.no-key', error: '选了「用自己的开放平台 key」，但项目 ID / access_key_id / access_key_secret 没填全', hint: '在「直播」页把三项都填上；没有自己的 key 就改回「用 TomoPet 的签名服务」。' });
+    }
+  } else if (live.serviceReady === false) {
+    missing.push('live.no-service');
+    add('warn', 'live', { code: 'live.no-service', error: 'TomoPet 的签名服务还没开通，现在连不了直播间', hint: '在「直播」页改成「用自己的开放平台 key」，填你自己在 B 站直播开放平台申请的 key。' });
+  }
+  const error = live.error;
+  if (error && error.error && !missing.includes(error.code)) {
+    const level = LIVE_RETRYING.has(error.code) ? 'info' : 'error';
+    add(level, 'live', { code: error.code || 'live.error', error: `直播间：${error.error}`, hint: error.hint || '在「直播」页点「测试连接」看看。' });
+  }
+  const chatError = live.chat && live.chat.lastError;
+  if (chatError) {
+    const text = typeof chatError === 'string' ? chatError : chatError.error;
+    if (text) add('warn', 'live', { code: (typeof chatError === 'object' && chatError.code) || 'live.chat-failed', error: `弹幕上一句没说成：${text}`, hint: (typeof chatError === 'object' && chatError.hint) || '看「直播」页下面的排队情况；一直这样就看日志。' });
+  }
 }

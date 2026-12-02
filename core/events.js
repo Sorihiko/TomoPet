@@ -485,12 +485,12 @@ export function createOsuTracker({ comboBreakMin = 50 } = {}) {
     return events;
   }
 
-  /** 现在这一把的样子（给状态页看）；没在打就是 null。 */
+  /** 现在这一把的样子（给状态页看）；没在打就是 null。inBreak：现在在不在休息段（直播间念弹幕要等休息段，core/live-chat.js）。 */
   function current() {
     if (!run || !run.live) return null;
     return {
       map: mapInfo(run.map), mods: run.mods, replay: run.replay, multi: run.multi, retries: run.retries, progress: run.progress,
-      acc: run.acc, miss: run.miss, combo: run.combo, peakCombo: run.peakCombo, startedAt: run.startedAt,
+      acc: run.acc, miss: run.miss, combo: run.combo, peakCombo: run.peakCombo, startedAt: run.startedAt, inBreak: Boolean(run.inBreak),
       place: run.multi && run.place ? placeOf(run.place, run.team) : null,
     };
   }

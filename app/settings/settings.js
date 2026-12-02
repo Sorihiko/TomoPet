@@ -72,7 +72,8 @@
     syncPronoun(config.persona.ownerPronoun);
     for (const input of $$('[data-secret]')) {
       if (input === document.activeElement || input.value) continue;
-      const has = { 'llm.apiKey': config.llm.hasApiKey, 'tts.accessKey': config.tts.hasAccessKey, 'tts.breezeKey': config.tts.hasBreezeKey, 'osuApi.clientSecret': config.osuApi && config.osuApi.hasClientSecret }[input.dataset.secret] === true;
+      const has = { 'llm.apiKey': config.llm.hasApiKey, 'tts.accessKey': config.tts.hasAccessKey, 'tts.breezeKey': config.tts.hasBreezeKey, 'osuApi.clientSecret': config.osuApi && config.osuApi.hasClientSecret,
+        'live.code': config.live && config.live.hasCode, 'live.accessKeySecret': config.live && config.live.hasAccessKeySecret }[input.dataset.secret] === true;
       input.placeholder = has ? '已填（不显示）；要换就直接输入新的' : '还没填';
     }
   }
@@ -141,7 +142,7 @@
       if (!text) return;
       call('config.save', { patch: patchFor(input.dataset.secret, text) }).then((result) => {
         input.value = '';
-        if (result.ok) toast('Key 已保存');
+        if (result.ok) toast(input.dataset.secret === 'live.code' ? '身份码已保存' : 'Key 已保存');
         fillInputs();
       });
     }
@@ -168,9 +169,9 @@
   });
 
   // ── 分页 ───────────────────────────────────────────────────────────────────
-  const PAGES = ['overview', 'pet', 'watch', 'persona', 'llm', 'tts', 'obs', 'advanced']; // 2026-11-22 用户：角色挪到总览后面
+  const PAGES = ['overview', 'pet', 'watch', 'persona', 'llm', 'tts', 'obs', 'live', 'advanced']; // 2026-11-22 用户：角色挪到总览后面；2026-12-02 加「直播」
   // 「下一步」那一条说的是哪一块（core/next-step.js 的 section）→ 在哪一页。
-  const PAGE_OF_SECTION = { status: 'overview', watch: 'watch', persona: 'persona', llm: 'llm', tts: 'tts', pet: 'pet', obs: 'obs', about: 'advanced', rulers: 'advanced', plays: 'advanced' };
+  const PAGE_OF_SECTION = { status: 'overview', watch: 'watch', persona: 'persona', llm: 'llm', tts: 'tts', pet: 'pet', obs: 'obs', live: 'live', about: 'advanced', rulers: 'advanced', plays: 'advanced' };
   // 二级页（不在左边的页签里）→ 左边亮哪一项
   const SUB_PAGES = { said: 'overview' };
   function showPage(name) {
@@ -212,6 +213,8 @@
     'tosu.pickDir': (r) => (r.canceled ? null : ['已记下 tosu 的位置', '']),
     'update.check': (r) => { const u = r.app && r.app.update; if (!u) return null; return u.available && u.latest ? [`有新版本 ${u.latest.version}`, u.canInstall ? '点「更新」：下载完程序会退出、装好后自己重新打开，设置和数据不受影响。' : '从源码运行的：在项目文件夹里 git pull 更新。'] : ['已经是最新版', `现在是 ${u.current}`]; },
     'update.install': () => ['开始下载新版本', '下载完程序会退出，装好后自己重新打开。'],
+    'live.test': (r) => ['连上了', r.anchor ? `「${r.anchor.name || '主播'}」的直播间${r.anchor.roomId ? `（${r.anchor.roomId}）` : ''}` : ''],
+    'live.clear': () => ['排队清空了', '还没说的弹幕都不说了。'],
     'pet.recenter': (r) => (r.moved ? ['回去了', ''] : ['桌面角色没开着', '先在「角色」里打开「在桌面上显示角色」。']),
   };
   // 按钮按完放开。更新那两个按钮能不能点由 renderUpdate 照更新状态定：放开后再照一遍
@@ -282,6 +285,13 @@
 
   // ── 显示 ───────────────────────────────────────────────────────────────────
   const KIND = { start: '开局', combo: '连击关口', 'combo-break': '断连', 'acc-drop': '掉准度', break: '休息段', 'rank-up': '超人', 'rank-down': '被超', retry: '重开', finish: '打完', fail: '失败', quit: '退出' };
+  // 直播间说的那几句：kind 是 'chat'，分哪种记在 chat 字段（core/watch.js chatVoice）
+  const CHAT_KIND = { danmaku: '回弹幕', superchat: '醒目留言', gift: '礼物', guard: '上舰', enter: '进房' };
+  function kindName(item) {
+    if (item.test) return '试一句';
+    if (item.kind === 'chat') return CHAT_KIND[item.chat] || '直播间';
+    return KIND[item.kind] || item.kind;
+  }
   const RESULT = { finish: '打完', fail: '失败', quit: '退出' };
   const clock = (at) => new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const pill = (text, kind) => el('span', { class: `pill ${kind}`, text });
@@ -441,6 +451,54 @@
     return parts.join('　');
   }
 
+  // ── 直播页（2026-12-02）：连接状态、收到多少、排队情况。主播名、错误这些外面来的字都用 textContent ─────────────
+  const LIVE_COUNT_NAMES = [['danmaku', '弹幕'], ['superchat', '醒目留言'], ['gift', '礼物'], ['guard', '上舰'], ['enter', '进房'], ['like', '点赞']];
+  function liveCountsText(counts) {
+    const c = counts || {};
+    const parts = LIVE_COUNT_NAMES.filter(([key]) => Number(c[key]) > 0).map(([key, name]) => `${name} ${c[key]}`);
+    return parts.length ? parts.join(' · ') : '还没有';
+  }
+  function liveQueueText(chat) {
+    if (!chat) return '—';
+    const parts = [`排着 ${Number(chat.queue) || 0} 条`, `已经说了 ${Number(chat.said) || 0} 条`];
+    if (Number(chat.held) > 0) parts.push(`先攒着 ${chat.held} 条（打图中或难段前后）`);
+    return parts.join(' · ');
+  }
+  /** 签名服务还没开通：设置里选的是 TomoPet 的签名服务，而且 state 说没设置好（或者连的时候报了 live.no-service）。 */
+  function liveNoService(live, cfg) {
+    return Boolean(live && cfg && cfg.signer === 'service' && (live.serviceReady === false || (live.error && live.error.code === 'live.no-service')));
+  }
+  /** 状态那一行：未开 / 连接中 / 已连上「主播名」的直播间（房间号）/ 没连上（红字：哪里不对 + 该怎么办 + 错误码）。 */
+  function liveStatusNodes(live, cfg) {
+    const text = (t) => document.createTextNode(t);
+    if (!live) return [pill('用不了', 'bad'), text(' 这个版本没有接 B 站直播间，重开程序试试。')];
+    if (live.state === 'live') return [pill('已连上', 'ok'), text(` 「${live.anchorName || '主播'}」的直播间${live.roomId ? `（${live.roomId}）` : ''}`)];
+    if (live.state === 'connecting') return [pill('连接中…', 'idle')];
+    if (!cfg.enabled) return [pill('未开', 'idle'), text(' 打开上面的「读直播间弹幕」就会连上。')];
+    if (live.state === 'error' && live.error) {
+      return [pill('没连上', 'bad'), text(` ${live.error.error || '出错了'}`),
+        live.error.hint ? el('span', { class: 'live-how', text: live.error.hint }) : null,
+        live.error.code ? el('span', { class: 'live-code', text: live.error.code }) : null];
+    }
+    const why = !cfg.hasCode ? '还没填身份码。'
+      : cfg.signer === 'local' && !(cfg.appId && cfg.accessKeyId && cfg.hasAccessKeySecret) ? '自己的 key 还没填全。'
+        : liveNoService(live, cfg) ? 'TomoPet 的签名服务还没开通。' : '稍等一下，或者点「测试连接」。';
+    return [pill('还没连上', 'idle'), text(` ${why}`)];
+  }
+  function renderLive(live, cfg) {
+    if (!cfg) return;
+    $('#live-local').hidden = cfg.signer !== 'local';
+    $('#live-gift-opts').classList.toggle('off', cfg.gift === false);
+    $('#live-no-service').hidden = !liveNoService(live, cfg);
+    setChildren($('#live-status'), ...liveStatusNodes(live, cfg));
+    $('#live-counts').textContent = live ? `${liveCountsText(live.counts)}${live.lastMessageAt ? `（最近一条 ${clock(live.lastMessageAt)}）` : ''}` : '—';
+    const chat = live && live.chat;
+    $('#live-queue').textContent = liveQueueText(chat);
+    const last = chat && chat.lastLine;
+    const failed = chat && chat.lastError ? (typeof chat.lastError === 'string' ? chat.lastError : chat.lastError.error) : '';
+    $('#live-last').textContent = last ? `${clock(last.at)}「${last.text}」${failed ? `　之后没说成：${failed}` : ''}` : (failed ? `没说成：${failed}` : '还没说过');
+  }
+
   // 「下一步」：内容没变就不重画（2026-11-30：每 1.5 秒重画一次，按下和松开之间换了新的一条，点击就丢了；悬停的底色也跟着闪）
   let stepsKey = '';
   function renderSteps(nextSteps) {
@@ -476,6 +534,8 @@
     // 语音页：只显示选中那一家要填的东西
     $('#tts-volc').hidden = config.tts.provider === 'breeze';
     $('#tts-breeze').hidden = config.tts.provider !== 'breeze';
+    // 直播页
+    renderLive(latest.live, config.live);
 
     // 总开关
     const master = $('.master');
@@ -501,7 +561,7 @@
     // 总览：她刚说的那句（对话气泡）
     const last = status.lastComment;
     $('#last-bubble').classList.toggle('empty', !last);
-    $('#st-last-meta').textContent = last ? `${clock(last.at)} · ${last.test ? '试一句' : KIND[last.kind] || last.kind}${last.voiced ? ' · 念了' : ''}` : '上一句';
+    $('#st-last-meta').textContent = last ? `${clock(last.at)} · ${kindName(last)}${last.voiced ? ' · 念了' : ''}` : '上一句';
     $('#st-last').textContent = last ? last.text : '还没说过话。打一把，或者点下面「让她说一句试试」。';
 
     // 总览：四块数据卡
@@ -605,7 +665,7 @@
       return el('li', {},
         el('div', { class: 'said-head' },
           el('span', { class: 'tl-time', text: when(item.at) }),
-          el('span', { class: 'said-kind', text: item.test ? '试一句' : KIND[item.kind] || item.kind }),
+          el('span', { class: 'said-kind', text: kindName(item) }),
           item.voiced ? el('span', { class: 'said-tag', text: '念了' }) : null,
           item.canReplay ? el('button', { class: 'small said-replay', 'data-replay': item.id, text: '再听一遍' }) : null),
         el('div', { class: 'said-text', text: item.text }),

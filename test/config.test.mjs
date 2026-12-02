@@ -157,6 +157,68 @@ assert.ok(!store.dataDir().includes('.dsh'), '不碰 ~/.dsh');
   assert.equal(normalizeConfig({ watch: { headsUpMax: 99 } }).watch.headsUpMax, 8, '次数超了收到上限');
 }
 
+// B 站直播间弹幕（2026-12-02）：默认关着、走 TomoPet 的签名服务；身份码和 access_key_secret 跟别的 Key 一样加密存，界面上只说有没有
+{
+  fs.writeFileSync(CONFIG_FILE(), '{}');
+  const live = normalizeConfig({}).live;
+  assert.deepEqual(live, {
+    enabled: false, code: '', signer: 'service', signerUrl: '', appId: '', accessKeyId: '', accessKeySecret: '',
+    mode: 'reply', danmaku: true, superChat: true, gift: true, guard: true, enter: false,
+    duringPlay: 'hold', minGapSec: 6, readNames: true, giftMinYuan: 0, thankFreeGifts: false, maxQueue: 15,
+  }, '默认值照约定');
+  assert.deepEqual(live, { ...DEFAULTS.live });
+  // 乱填的读进来收敛
+  const odd = normalizeConfig({ live: { enabled: 'yes', signer: 'cloud', mode: 'shout', duringPlay: 'never', minGapSec: 0, maxQueue: 999, giftMinYuan: -3, appId: '12ab', accessKeyId: 'a b', signerUrl: 'ftp://x', enter: 1 } }).live;
+  assert.deepEqual([odd.enabled, odd.signer, odd.mode, odd.duringPlay, odd.minGapSec, odd.maxQueue, odd.giftMinYuan, odd.appId, odd.accessKeyId, odd.signerUrl, odd.enter],
+    [false, 'service', 'reply', 'hold', 2, 50, 0, '', '', '', false]);
+  assert.equal(normalizeConfig({ live: { giftMinYuan: 20000 } }).live.giftMinYuan, 10000);
+  assert.equal(normalizeConfig({ live: { minGapSec: 500 } }).live.minGapSec, 120);
+  for (const mode of ['read', 'reply', 'readThenReply']) assert.equal(normalizeConfig({ live: { mode } }).live.mode, mode);
+  // 签名服务的地址：身份码会发过去，只认 https（本机调试可以 http://127.0.0.1 / localhost）
+  for (const ok of ['', 'https://tomopet-sign.example.workers.dev/v1/sign', 'http://127.0.0.1:8787/v1/sign', 'http://localhost:8787']) assert.equal(normalizeConfig({ live: { signerUrl: ok } }).live.signerUrl, ok, ok);
+  for (const bad of ['http://evil.example/sign', 'http://localhost.evil.example/x', 'https://', 'javascript:alert(1)', 'https://a b']) assert.equal(normalizeConfig({ live: { signerUrl: bad } }).live.signerUrl, '', bad);
+
+  const fakeSafe = {
+    isEncryptionAvailable: () => true,
+    encryptString: (s) => Buffer.from(`ENC:${[...s].reverse().join('')}`),
+    decryptString: (b) => { const t = b.toString(); if (!t.startsWith('ENC:')) throw new Error('bad'); return [...t.slice(4)].reverse().join(''); },
+  };
+  const config = createConfigStore({ secretBox: safeStorageBox(fakeSafe) });
+  config.save({ live: { enabled: true, code: ' CODESECRET12 ', signer: 'local', appId: '1700000000000', accessKeyId: 'AKID_TEST_0001', accessKeySecret: 'SKSECRET_abc', mode: 'readThenReply', minGapSec: 12, giftMinYuan: 9.9 } });
+  const raw = fs.readFileSync(CONFIG_FILE(), 'utf8');
+  assert.ok(!raw.includes('CODESECRET12') && !raw.includes('SKSECRET_abc'), '磁盘上没有明文的身份码 / secret');
+  assert.equal(JSON.parse(raw).live.code.enc, 'safe');
+  assert.equal(JSON.parse(raw).live.accessKeySecret.enc, 'safe');
+  const got = config.get().live;
+  assert.deepEqual([got.enabled, got.code, got.signer, got.appId, got.accessKeyId, got.accessKeySecret, got.mode, got.minGapSec, got.giftMinYuan], [true, 'CODESECRET12', 'local', '1700000000000', 'AKID_TEST_0001', 'SKSECRET_abc', 'readThenReply', 12, 9.9], '服务内部拿得到明文（去掉首尾空格）');
+  const view = config.publicView();
+  assert.ok(!JSON.stringify(view).includes('SECRET'), '给界面看的版本不带身份码和 secret');
+  assert.deepEqual([view.live.hasCode, view.live.hasAccessKeySecret, 'code' in JSON.parse(JSON.stringify(view)).live, view.live.accessKeyId, view.live.appId], [true, true, false, 'AKID_TEST_0001', '1700000000000']);
+  config.save({ live: { code: '', accessKeySecret: '' } });
+  assert.deepEqual([config.get().live.code, config.publicView().live.hasCode, config.publicView().live.hasAccessKeySecret], ['', false, false], '传空串清掉');
+  // 改的时候：白名单 + 类型
+  const before = fs.readFileSync(CONFIG_FILE(), 'utf8');
+  const bad = (patch, hintPart) => assert.throws(() => config.save({ live: patch }), (e) => e.code === 'config.invalid' && e.hint && (!hintPart || e.hint.includes(hintPart)), JSON.stringify(patch));
+  bad({ signer: 'cloud' });
+  bad({ mode: 'shout' });
+  bad({ duringPlay: 'later' });
+  bad({ enabled: 'yes' });
+  bad({ appId: '12ab' }, '一串数字');
+  bad({ appId: '123456789012345678901' }, '最多 20');
+  bad({ accessKeyId: 'AK ID' }, '空格');
+  bad({ signerUrl: 'http://evil.example/sign' }, 'https://');
+  bad({ code: 12345 });
+  bad({ follow: true });
+  bad({ minGapSec: 'abc' });
+  assert.equal(fs.readFileSync(CONFIG_FILE(), 'utf8'), before, '被拒的改动一个字都没写');
+  config.save({ live: { minGapSec: 1, maxQueue: 0, giftMinYuan: 123456 } });
+  assert.deepEqual([config.get().live.minGapSec, config.get().live.maxQueue, config.get().live.giftMinYuan], [2, 1, 10000], '存的时候也收敛');
+  // 解不开的（换了电脑）当没填
+  fs.writeFileSync(CONFIG_FILE(), JSON.stringify({ live: { code: { enc: 'safe', data: Buffer.from('garbage').toString('base64') } } }));
+  assert.deepEqual([config.get().live.code, config.publicView().live.hasCode], ['', false]);
+  fs.writeFileSync(CONFIG_FILE(), '{}');
+}
+
 // config.json 坏了 save 就抛 config.unreadable（2026-11-30）：主进程里直接调 save 的地方都得接住，不然点托盘勾选框就弹报错框。
 // main.js 跑不了 node 测试，钉源码：configStore.save 只在 saveConfig 的 try 里出现一次，托盘开关和记位置都走 saveConfig。
 {

@@ -5,6 +5,7 @@
  *        ├─ app/overlay-window.js   本地字幕窗口（也负责放声音）
  *        ├─ app/pet-window.js       桌面角色窗口
  *        └─ core/tosu-counter.js    OBS 用的 tosu counter
+ *   core/bili-open.js（连 B 站直播开放平台，收弹幕）→ core/live-chat.js（排队、念 / 回应，经 watch.js 的 chatVoice 开口）
  *   设置窗口（app/settings/）经 app/api.js 调服务；托盘图标是程序的入口。
  *
  * 数据都在 Electron 的 userData 目录（Windows：%APPDATA%\osu-pet；环境变量 OSU_PET_HOME 可以改），不读别的程序的目录。
@@ -25,6 +26,8 @@ import { createJournal } from '../core/journal.js';
 import { createPersona, ensurePersonaFile, personaFile } from '../core/persona.js';
 import { createOsuWatchService } from '../core/watch.js';
 import { createTosuCounter } from '../core/tosu-counter.js';
+import { createBiliOpen, DEFAULT_SIGNER_URL } from '../core/bili-open.js';
+import { createLiveChat } from '../core/live-chat.js';
 import * as skins from '../core/skins.js';
 import { createOverlayWindow } from './overlay-window.js';
 import { createPetWindow } from './pet-window.js';
@@ -162,9 +165,40 @@ async function main() {
   const osuApi = smoke.smoke ? null : createOsuApi({ config: () => cfg().osuApi, cacheFile: dataPath('osu-tags.json'), log });
   const service = createOsuWatchService({ config: cfg, persona, llm, tts, overlay, pet, counter, journal, osuApi, log });
 
-  // 设置变了：各处对齐一遍（连接、桌面角色、OBS 里的皮肤、托盘菜单）。
+  // B 站直播间弹幕（2026-12-02）：bili-open 用身份码连官方的直播开放平台收消息，live-chat 排队、念出来 / 用她的口吻回应
+  // （开口走 watch.js 的 chatVoice：游戏点评优先，两句不叠）。网络走 electron 的 net（系统代理，和自动更新一样）。
+  // 自检时不连网：设置里当关着（smoke-guard.js 的 isolateConfig），fetch 和 WebSocket 也一用就失败。
+  const noNetwork = async () => { throw new Error('离屏自检不连网'); };
+  class NoSocket { constructor() { throw new Error('离屏自检不连网'); } }
+  const biliOpen = createBiliOpen({
+    config: () => cfg().live,
+    fetchImpl: smoke.smoke ? noNetwork : (url, init) => net.fetch(url, init),
+    ...(smoke.smoke ? { WebSocketImpl: NoSocket } : {}),
+    stateFile: dataPath('bili-open.json'),
+    log,
+  });
+  const liveChat = createLiveChat({ config: () => cfg().live, persona, llm, voice: service.chatVoice(), log });
+  biliOpen.onMessage((event) => {
+    try { liveChat.push(event); } catch (error) { log('[live] 这条消息没排上队：', String(error?.message ?? error)); }
+  });
+  // sync 可能同步抛、也可能返回 Promise：都接住，只记日志（连接上的错在设置「直播」页和「下一步」里看得到）
+  const syncLive = () => { Promise.resolve().then(() => biliOpen.sync()).catch((error) => log('[live] 对齐直播间连接失败：', String(error?.message ?? error))); };
+  // TomoPet 的签名服务设置好没有：签名服务地址和 app_id 都得有——设置里填了，或者程序里带了默认的（bili-open.js 的 DEFAULT_*）
+  // 签名服务只要有地址就算设置好：用签名服务时程序不发 app_id，app_id 只在服务里（设置里的 appId 是「自己的 key」那一套用的）
+  const liveServiceReady = () => Boolean(cfg().live.signerUrl || DEFAULT_SIGNER_URL);
+  // 退出时跟 B 站说一声这一场结束了（/v2/app/end）：不说的话下次开要等旧的一场超时（open-spec B4）。最多等 3 秒
+  const stopLive = () => {
+    try { liveChat.stop(); } catch {}
+    let timer = null;
+    const timeout = new Promise((resolve) => { timer = setTimeout(() => { log('[live] 退出时结束直播间场次超过 3 秒，不等了'); resolve(); }, 3000); });
+    const ending = Promise.resolve().then(() => biliOpen.stop()).catch((error) => log('[live] 退出时结束直播间场次失败：', String(error?.message ?? error)));
+    return Promise.race([ending, timeout]).finally(() => clearTimeout(timer));
+  };
+
+  // 设置变了：各处对齐一遍（连接、桌面角色、OBS 里的皮肤、直播间、托盘菜单）。
   const onConfigChanged = () => {
     service.sync();
+    syncLive();
     pet.sync();
     counter.sync().catch(() => {});
     refreshTray();
@@ -216,7 +250,7 @@ async function main() {
     log,
   });
   const api = createApi({
-    configStore, service, llm, tts, overlay, pet, skins, autostart, osuApi, updater,
+    configStore, service, llm, tts, overlay, pet, skins, autostart, osuApi, updater, biliOpen, liveChat, liveServiceReady,
     shell: {
       openPath: async (target) => { const failed = await shell.openPath(target); if (failed) throw new Error(failed); },
       pickFolder: async (title) => { const result = await dialog.showOpenDialog({ title, properties: ['openDirectory'] }); return result.canceled ? '' : result.filePaths[0] ?? ''; },
@@ -270,6 +304,7 @@ async function main() {
       { label: '打开设置', click: () => openSettings() },
       { type: 'separator' },
       { label: '看你打 osu!', type: 'checkbox', checked: now.watch.enabled, click: (item) => { if (!saveConfig({ watch: { enabled: item.checked } }, '开关「看你打 osu!」', { tell: true })) onConfigChanged(); } },
+      { label: '读直播间弹幕', type: 'checkbox', checked: now.live.enabled, click: (item) => { if (!saveConfig({ live: { enabled: item.checked } }, '开关「读直播间弹幕」', { tell: true })) onConfigChanged(); } },
       { label: '显示角色', type: 'checkbox', checked: now.pet.enabled, click: (item) => { if (!saveConfig({ pet: { enabled: item.checked } }, '开关「显示角色」', { tell: true })) onConfigChanged(); } },
       { label: '角色回到右下角', enabled: now.pet.enabled, click: () => pet.recenter() },
       { type: 'separator' },
@@ -286,7 +321,21 @@ async function main() {
   app.on('second-instance', () => openSettings());
   // 这是个托盘程序：窗口都关了也不退出。
   app.on('window-all-closed', () => {});
-  app.on('before-quit', () => {
+  // 第一次 before-quit 先拦下来，等直播间那一场结束（最多 3 秒）再真的退出；第二次进来照常收拾。
+  // 直播间没开过（state 是 off）：不用等，直接收拾
+  let liveStopped = false;
+  app.on('before-quit', (event) => {
+    if (!liveStopped) {
+      liveStopped = true;
+      let liveState = 'off';
+      try { liveState = biliOpen.status().state; } catch {}
+      if (liveState !== 'off') {
+        event.preventDefault();
+        stopLive().finally(() => app.quit());
+        return;
+      }
+      try { liveChat.stop(); } catch {}
+    }
     try { updater.stop(); } catch {}
     try { service.stop(); } catch {}
     try { pet.destroy(); } catch {}
@@ -297,6 +346,8 @@ async function main() {
   service.start();
   pet.sync();
   updater.start();
+  // 自检时不连直播间（设置里也当关着，双保险）
+  if (!smoke.smoke) syncLive();
 
   // 打开程序就显示设置窗口（2026-11-21 用户：「打开应用应该显示这个窗口」）。关掉窗口它照样在托盘里看着。
   // 带 --hidden 启动时只待在托盘（以后加开机自启用）；还没填模型的 Key 时不管怎样都打开。

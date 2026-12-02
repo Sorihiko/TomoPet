@@ -13,6 +13,8 @@ const isFile = (file) => { try { return fs.statSync(file).isFile(); } catch { re
 
 /** osu! 官网建 OAuth 应用的地方（设置「高级」里的按钮打开它）。 */
 export const OSU_OAUTH_PAGE = 'https://osu.ppy.sh/home/account/edit#oauth';
+/** B 站直播开放平台（设置「直播」里「用自己的开放平台 key」那段的链接打开它）。 */
+export const BILI_OPEN_LIVE_PAGE = 'https://open-live.bilibili.com/';
 import { nextSteps } from '../core/next-step.js';
 import { RELEASES_PAGE } from '../core/updater.js';
 import { PROVIDER_PRESETS } from '../core/llm.js';
@@ -33,21 +35,47 @@ const TTS_SAMPLE = '这张图 4.8 星，准确率 97.4%，还打得不错嘛。'
  * @param {object} deps.info          { version, dataDir, personaFile, rendererBuilt(), logoFound(), logoUrl }
  * @param {object} [deps.autostart]   { supported, get(), set(on) }：开机自启（app/autostart.js）
  * @param {object} [deps.updater]     core/updater.js 的 createUpdater()：自动更新
+ * @param {object} [deps.biliOpen]    core/bili-open.js 的 createBiliOpen()：连 B 站直播间（没有就是 null，state().live 也是 null）
+ * @param {object} [deps.liveChat]    core/live-chat.js 的 createLiveChat()：把弹幕排队、念 / 回应
+ * @param {() => boolean} [deps.liveServiceReady]  TomoPet 的签名服务设置好没有（bili-open.js 的 DEFAULT_SIGNER_URL 或设置里填了地址；app_id 只在服务里，不用）
  */
-export function createApi({ configStore, service, llm, tts, overlay, pet, skins, shell, info, autostart = null, osuApi = null, updater = null, onConfigChanged = () => {}, log = () => {} }) {
+export function createApi({ configStore, service, llm, tts, overlay, pet, skins, shell, info, autostart = null, osuApi = null, updater = null, biliOpen = null, liveChat = null, liveServiceReady = null, onConfigChanged = () => {}, log = () => {} }) {
   function state() {
     const status = service.status();
     const config = configStore.publicView();
+    const live = liveState();
     return {
       ok: true,
       status,
       config,
+      live,
       presets: PROVIDER_PRESETS,
       skins: skins.listSkins().map(({ dir: _dir, ...skin }) => skin),
-      nextSteps: nextSteps(status, { rendererBuilt: info.rendererBuilt(), secretsEncrypted: config.secretsEncrypted, logoFound: info.logoFound() }),
+      nextSteps: nextSteps(status, { rendererBuilt: info.rendererBuilt(), secretsEncrypted: config.secretsEncrypted, logoFound: info.logoFound(), live, liveConfig: config.live }),
       app: { version: info.version, dataDir: info.dataDir, personaFile: info.personaFile, logoUrl: info.logoFound() ? info.logoUrl : '', autostart: autostartState(), update: updater ? updater.status() : null },
     };
   }
+
+  /**
+   * 直播间的状态：bili-open 的 status() 加上 chat（live-chat 的排队情况）和 serviceReady。
+   * 没接 bili-open（测试、或者这个版本没有）→ null。读状态本身出错不能拖垮整个设置页：变成一条 error。
+   */
+  function liveState() {
+    if (!biliOpen) return null;
+    let live;
+    try {
+      live = { ...biliOpen.status() };
+    } catch (error) {
+      const failure = failureOf(error, '重开程序试试；还是这样就把日志发给开发者。');
+      live = { enabled: false, state: 'error', counts: {}, error: { code: failure.code, error: `读不到直播间的状态：${failure.error}`, hint: failure.hint, at: Date.now() } };
+    }
+    try { live.chat = liveChat ? liveChat.status() : null; } catch { live.chat = null; }
+    let ready = null;
+    try { ready = typeof liveServiceReady === 'function' ? liveServiceReady() === true : null; } catch { ready = null; }
+    live.serviceReady = ready;
+    return live;
+  }
+  const noLive = () => codedError('live.unavailable', '这个版本没有接 B 站直播间', '重开程序试试；还是这样就更新到最新版。');
 
   /** 开机自启：系统里开没开着（读不了就当没开）。 */
   function autostartState() {
@@ -140,6 +168,20 @@ export function createApi({ configStore, service, llm, tts, overlay, pet, skins,
       return state();
     },
 
+    // 「直播」页：测试连接（真的用身份码开一次场，报出是谁的直播间）；清空还没说的弹幕
+    'live.test': async () => {
+      if (!biliOpen) throw noLive();
+      const result = await biliOpen.test();
+      const anchor = result && result.anchor ? { name: String(result.anchor.name ?? '').slice(0, 60), roomId: result.anchor.roomId ?? null } : null;
+      log(`[live] 测试连接成功${anchor ? `：${anchor.name}（房间 ${anchor.roomId}）` : ''}`);
+      return { ...state(), anchor };
+    },
+    'live.clear': async () => {
+      if (!liveChat) throw noLive();
+      liveChat.clear();
+      return state();
+    },
+
     'persona.open': async () => { await shell.openPath(info.personaFile); return { ok: true }; },
     'data.open': async () => { await shell.openPath(info.dataDir); return { ok: true }; },
     'skins.open': async () => { fs.mkdirSync(skins.userSkinsDir(), { recursive: true }); await shell.openPath(skins.userSkinsDir()); return { ok: true }; },
@@ -151,8 +193,8 @@ export function createApi({ configStore, service, llm, tts, overlay, pet, skins,
     'external.open': async ({ url } = {}) => {
       const target = String(url ?? '');
       const allowed = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(target) || target === 'https://github.com/tosuapp/tosu/releases' || target === OSU_OAUTH_PAGE
-        || target === RELEASES_PAGE || target.startsWith(`${RELEASES_PAGE}/`);
-      if (!allowed) throw codedError('api.bad-argument', '这个地址不在允许打开的范围里', '只能打开本机 tosu 的页面、tosu 的下载页、osu! 官网的 OAuth 设置页和本程序的发布页。');
+        || target === RELEASES_PAGE || target.startsWith(`${RELEASES_PAGE}/`) || target === BILI_OPEN_LIVE_PAGE;
+      if (!allowed) throw codedError('api.bad-argument', '这个地址不在允许打开的范围里', '只能打开本机 tosu 的页面、tosu 的下载页、osu! 官网的 OAuth 设置页、B 站直播开放平台和本程序的发布页。');
       await shell.openExternal(target);
       return { ok: true };
     },

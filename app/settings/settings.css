@@ -471,3 +471,21 @@ tbody tr:hover td { background: rgba(237, 237, 237, .02); }
 /* OBS 页：「先开 tosu 再开 OBS」那条提示（2026-11-27） */
 .obs-order { margin-top: 12px; padding: 8px 12px; border-left: 2px solid var(--accent); background: rgba(237, 237, 237, .03); border-radius: 0 6px 6px 0; }
 .obs-order b { color: var(--ink); font-weight: 500; }
+
+/* 直播页（2026-12-02） */
+/* 签名服务还没开通：和「先开 tosu 再开 OBS」同一种提示条，左边换成黄线 */
+.live-warn { margin-top: 8px; padding: 8px 12px; border-left: 2px solid var(--warn); background: rgba(237, 237, 237, .03); border-radius: 0 6px 6px 0; }
+.live-warn b { color: var(--ink); font-weight: 500; }
+#live-local { margin-top: 4px; }
+/* 礼物的两个子选项：往里缩一格；礼物关着时变淡、点不了 */
+.live-sub { padding-left: 16px; border-left: 1px solid var(--line); margin-left: 8px; transition: opacity .15s var(--ease); }
+.live-sub.off { opacity: .4; pointer-events: none; }
+/* 「关注」：开放平台没有，摆着说明一下，点不了 */
+.toggle.disabled { cursor: default; opacity: .55; }
+.toggle.disabled:hover { background: none; }
+.toggle.disabled input.switch { cursor: not-allowed; }
+/* 状态那一行：出错时下面一行写该怎么办 + 错误码 */
+#live-status .live-how { display: block; color: var(--ink-2); font-size: 12px; line-height: 18px; }
+#live-status .live-code { display: block; color: var(--ink-3); font: 11px/16px var(--mono); }
+#live-counts, #live-queue { font-variant-numeric: tabular-nums; }
+#live-signer, #live-during-play { flex-wrap: wrap; }

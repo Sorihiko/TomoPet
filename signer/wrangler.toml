@@ -1,0 +1,18 @@
+# TomoPet 签名服务（Cloudflare Worker）的部署配置。用法见同目录 README.md。
+# 这里绝不写密钥：ACCESS_KEY_ID / ACCESS_KEY_SECRET / APP_ID 用 `npx wrangler secret put <名字>` 存到 Cloudflare。
+name = "tomopet-signer"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+# 关掉 Workers 日志：不在 Cloudflare 留请求记录（worker.js 本身也从不打日志）。
+[observability]
+enabled = false
+
+[vars]
+# 改成 "true" 再 `npx wrangler deploy`：立刻停用签名（返回 503），客户端会提示改用「自己的 key」。
+DISABLED = "false"
+# 要封的身份码（BLOCKED_CODES）别写在这里——这个文件在 GitHub 上公开；用 `npx wrangler secret put BLOCKED_CODES`。
+# 限流（每个实例各自计数，尽力而为）：同一 IP 每分钟最多签几次；每个实例每秒最多签几次。
+IP_PER_MINUTE = "30"
+GLOBAL_PER_SECOND = "8"

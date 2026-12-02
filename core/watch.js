@@ -35,6 +35,8 @@ export const STALE_MS = 9000;
 export const STALE_VOICE_MS = 16_000;
 /** 语音合成最多等这么久；等不到就只出字。 */
 const VOICE_WAIT_MS = 12_000;
+/** 游戏那句要出来时直播间那句还在念：最多等它这么久（别把醒目留言掐在半句）。 */
+export const CHAT_FINISH_WAIT_MS = 6000;
 /** 这么久没有新的一把，算这一场结束（写小结）。 */
 const SESSION_IDLE_MS = 15 * 60 * 1000;
 const FRAME_GAP_MS = 200;
@@ -396,7 +398,7 @@ export const talkMsFor = (line) => Math.min(6000, Math.max(1200, Array.from(Stri
  * @param {object} [opts.deps]  测试用：connect(url) / now()
  */
 export function createOsuWatchService({ config, persona, llm, tts = null, overlay, pet = null, counter = null, journal = null, osuApi = null, log = () => {}, deps = {} } = {}) {
-  const d = { now: Date.now, connect: (url) => new WebSocket(url), playsFile: () => dataPath('plays.json'), ...deps };
+  const d = { now: Date.now, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), connect: (url) => new WebSocket(url), playsFile: () => dataPath('plays.json'), ...deps };
   const fullConfig = () => config();
   const watchOf = () => fullConfig().watch;
   const tracker = createOsuTracker();
@@ -419,6 +421,10 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
   let skipped = [];
   let lastSaidAt = 0;
   let busy = false;
+  // 上一句（游戏的或者直播间的）什么时候念完 / 字幕放完：直播间那几句要等嘴空出来才说（chatVoice）。
+  let mouthFreeAt = 0;
+  // 正在放的那句是直播间的（'chat'）还是游戏的（'game'）：游戏那句只等直播间那句念完，不等游戏的。
+  let mouthKind = 'game';
   // 排着的结束事件（或重开，见 handleEvent）；正在写的是哪件事。
   let pendingEnd = null;
   let saying = null;
@@ -443,7 +449,7 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
   // 总览气泡里的「上一句」：重开程序后接着显示存下来的最后一句（复核发现：原来重开后气泡是空的，旁边的列表里却有 100 句）
   {
     const tail = store.lines.at(-1);
-    if (tail) lastComment = { at: tail.at, kind: tail.kind, ...(tail.test ? { test: true } : {}), text: tail.text, voiced: Boolean(tail.voiced) };
+    if (tail) lastComment = { at: tail.at, kind: tail.kind, ...(tail.test ? { test: true } : {}), ...(tail.chat ? { chat: tail.chat } : {}), text: tail.text, voiced: Boolean(tail.voiced) };
   }
   // 最近几句的声音（只在内存里，重开程序就没了）：设置窗口「她最近说的」里点「再听一遍」用
   const voices = new Map();
@@ -696,6 +702,13 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
    * 2026-11-20 用户：直播 / 录制只用 OBS 那份，把桌面角色藏了，结果 OBS 里一句都没有——原来桌面角色藏着就整句不说。
    */
   function preflight(wcfg) {
+    outputCheck(wcfg);
+    const state = llm.ready();
+    if (!state.ok) throw codedError(state.code, state.error, state.hint);
+  }
+
+  /** 字 / 声音有没有地方出（不看模型）：直播间照念的那几句不调模型，只看这个。 */
+  function outputCheck(wcfg) {
     if (wcfg.output === 'bubble' && !petVisible() && !counterShowing() && !voiceReady(wcfg)) {
       if (!pet) throw codedError('osu.pet-unavailable', '「怎么说」选了气泡，但桌面角色没有开，OBS 里的角色也没装好', '在设置「角色」里打开桌面角色，或者看「OBS」那一块把角色装进 tosu；也可以把「怎么说」改成字幕。');
       // 桌面角色出不来是因为没有能用的皮肤（skin.*）：说真正的原因，不说「藏着、点显示角色」（复核：那个开关本来就开着）。
@@ -704,8 +717,6 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
       throw codedError('osu.pet-hidden', '「怎么说」选了气泡，但桌面角色现在藏着，OBS 里的角色也没装好', '托盘菜单里点「显示角色」，或看设置「OBS」那一块把角色装进 tosu；也可以打开「念出来」，或者把「怎么说」改成字幕。');
     }
     if (wcfg.output === 'none' && !wcfg.voice) throw codedError('osu.no-output', '「怎么说」选了不显示字幕，又没开「念出来」，她说了你也听不到', '打开「念出来」；或者把「怎么说」改回字幕 / 气泡。');
-    const state = llm.ready();
-    if (!state.ok) throw codedError(state.code, state.error, state.hint);
   }
 
   function recordUsage(result, now) {
@@ -732,6 +743,78 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
     } catch (error) {
       return { voice: null, failure: `${String(error?.message ?? error)}${error?.code ? `（${error.code}）` : ''}` };
     }
+  }
+
+  /**
+   * 把写好的一句话送出去（游戏点评和直播间那几句共用）：合成声音 → 字幕 / 气泡 / OBS 里的角色 / 张嘴。
+   *   check(now, timing)：声音合成好、要出来之前再看一眼还说不说，返回不说的原因（自己写日志）；游戏那边用来丢过时的话、躲难段。
+   *   chat：这句是直播间的（之后的游戏那句会等它念完）。
+   * 返回 { ok:true, voice, now, talkMs } 或 { ok:false, reason, error? }（error：要挂到「上一次没说成」上的那个错）；
+   * 两种都带 ttsMs / ttsFail（日志用；没开「念出来」时是 null）。说出去了就记下嘴什么时候空出来（mouthFreeAt）。
+   */
+  async function deliver(line, wcfg, { tag = '[osu]', label = '', forLog = (text) => text, check = null, chat = false } = {}) {
+    // 念出来：合成不出来（没配 / 超时 / 报错）就只出字，不为了声音把这句话丢掉。
+    const ttsStart = d.now();
+    const { voice, failure } = await synthesizeVoice(line, wcfg);
+    const timing = wcfg.voice ? { ttsMs: d.now() - ttsStart, ttsFail: failure } : { ttsMs: null, ttsFail: null };
+    // 字有没有地方显示：字幕；或者气泡模式下桌面 / OBS 里有一个角色看得见。
+    const shown = wcfg.output === 'subtitle' || (wcfg.output === 'bubble' && (petVisible() || counterShowing()));
+    const lostHint = wcfg.output === 'none' ? '「不显示字幕」时没声音这句就没了。' : '桌面角色藏着、OBS 里的角色也没装好，没声音这句就没了。';
+    voiceError = failure
+      ? { code: 'osu.voice-failed', error: `这一句没念出来：${failure.slice(0, 160)}`, hint: `${shown ? '字照常显示。' : lostHint}到设置「语音」里点「试听」看能不能出声。`, at: new Date(d.now()).toISOString() }
+      : (wcfg.voice ? null : voiceError);
+    // 没合成出声音，字又没地方显示（不出字；或者气泡模式下桌面和 OBS 的角色都看不见）：这句话没法让你知道，算没说。
+    if (!voice && !shown) {
+      const error = voiceError ? { ...voiceError } : { code: 'osu.voice-failed', error: '这一句没念出来', hint: '到设置「语音」里点「试听」看能不能出声。', at: new Date(d.now()).toISOString() };
+      log(`${tag} 没说成（${label}，${error.code}，字没地方显示又没声音）：${forLog(line)}`);
+      return { ok: false, reason: 'no-voice', error, ...timing };
+    }
+    // 游戏那句：直播间那句还在念就先等它念完（最多 CHAT_FINISH_WAIT_MS），overlay.say 会把正在放的声音停掉；过时 / 难段在等完后再看
+    if (!chat && mouthKind === 'chat') {
+      const waitMs = Math.min(mouthFreeAt - d.now(), CHAT_FINISH_WAIT_MS);
+      if (waitMs > 0) await d.sleep(waitMs);
+    }
+    const now = d.now();
+    const stop = check ? check(now, timing) : null;
+    if (stop) return { ok: false, reason: stop, ...timing };
+    const chars = Array.from(line).length;
+    const talkMs = Math.round(voice && voice.durationMs > 0 ? voice.durationMs : talkMsFor(line));
+    // 嘴怎么动：有声音按声音的响度，没有就按字数假装说（皮肤有张嘴图时用得上，没有的皮肤忽略它）。
+    const mouth = (voice && mouthTrackFromWav(voice.bytes)) || mouthTrackFromText(line, talkMs);
+    // 字幕留多久：有语音就等它念完（时长只当保险）；没有就按字数算，像视频字幕那样一闪而过但读得完。
+    const subtitleMs = voice ? (voice.durationMs > 0 ? voice.durationMs + 2000 : 15_000) : Math.min(7000, Math.max(2600, 1400 + chars * 210));
+    // 本地字幕窗口：出字幕；不出字（气泡 / 只念）时也由它放声音（透明、点不到，看不见）。
+    if (wcfg.output === 'subtitle' || voice) overlay.say({ text: line, audio: voice?.bytes ?? null, ms: subtitleMs, hidden: wcfg.output !== 'subtitle' });
+    // 桌面角色：显示着就跟着张嘴；气泡模式在她头顶冒气泡。
+    let onDesktop = false;
+    try { if (petVisible()) onDesktop = pet.speak({ text: line, durationMs: talkMs, bubble: wcfg.output === 'bubble', mouth }) !== false; } catch {}
+    // OBS 里的角色（tosu counter）：同一句话同步张嘴 + 气泡 / 字幕。
+    let onObs = false;
+    try { onObs = counter?.say({ text: line, durationMs: talkMs, mouth }) === true; } catch {}
+    // 气泡模式、没声音：桌面和 OBS 两边都没显示出来（比如 state.json 刚好写不进去），这句就没人知道，算没说。
+    if (wcfg.output === 'bubble' && !voice && !onDesktop && !onObs) {
+      const counterError = safe(() => counter?.status?.().lastError, null);
+      const error = counterError?.code ? { ...counterError, at: new Date(d.now()).toISOString() } : { code: 'osu.bubble-nowhere', error: '这一句气泡哪边都没显示出来', hint: '看设置「角色」和「OBS」那两块的提示。', at: new Date(d.now()).toISOString() };
+      delete error.ok;
+      log(`${tag} 没说成（${label}，${error.code}，气泡哪边都没显示出来）：${forLog(line)}`);
+      return { ok: false, reason: error.code, error, ...timing };
+    }
+    // 嘴什么时候空出来（直播间那几句要等上一句——游戏的或者直播间的——念完才说，见 chatVoice）
+    mouthFreeAt = Math.max(mouthFreeAt, now + talkMs);
+    mouthKind = chat ? 'chat' : 'game';
+    return { ok: true, voice, now, talkMs, ...timing };
+  }
+
+  /** 记进「她最近说的」（plays.json 里留最近 100 句，声音在内存里留最近 20 句）。 */
+  function recordLine(entry, voice) {
+    lineSeq += 1;
+    const id = `${entry.at.toString(36)}-${lineSeq}`;
+    store.lines = [...store.lines, { id, ...entry }].slice(-LINES_KEEP);
+    if (voice) {
+      voices.set(id, { bytes: voice.bytes, durationMs: voice.durationMs, text: entry.text });
+      while (voices.size > VOICES_KEEP) voices.delete(voices.keys().next().value);
+    }
+    return id;
   }
 
   async function say(event, wcfg) {
@@ -762,58 +845,33 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
         logWhen({ dropped: true });
         return { ok: false, reason: 'empty' };
       }
-      // 念出来：合成不出来（没配 / 超时 / 报错）就只出字，不为了声音把这句话丢掉。
-      const ttsStart = d.now();
-      const { voice, failure } = await synthesizeVoice(line, wcfg);
-      if (wcfg.voice) { ttsMs = d.now() - ttsStart; ttsFail = failure; }
-      // 字有没有地方显示：字幕；或者气泡模式下桌面 / OBS 里有一个角色看得见。
-      const shown = wcfg.output === 'subtitle' || (wcfg.output === 'bubble' && (petVisible() || counterShowing()));
-      const lostHint = wcfg.output === 'none' ? '「不显示字幕」时没声音这句就没了。' : '桌面角色藏着、OBS 里的角色也没装好，没声音这句就没了。';
-      voiceError = failure
-        ? { code: 'osu.voice-failed', error: `这一句没念出来：${failure.slice(0, 160)}`, hint: `${shown ? '字照常显示。' : lostHint}到设置「语音」里点「试听」看能不能出声。`, at: new Date(d.now()).toISOString() }
-        : (wcfg.voice ? null : voiceError);
-      // 没合成出声音，字又没地方显示（不出字；或者气泡模式下桌面和 OBS 的角色都看不见）：这句话没法让你知道，算没说。
-      if (!voice && !shown) {
-        lastError = voiceError ? { ...voiceError } : { code: 'osu.voice-failed', error: '这一句没念出来', hint: '到设置「语音」里点「试听」看能不能出声。', at: new Date(d.now()).toISOString() };
-        log(`[osu] 没说成（${kindLabel}，${lastError.code}，字没地方显示又没声音）：${forLog(line)}`);
-        logWhen({ dropped: true });
-        return { ok: false, reason: 'no-voice' };
+      // 送出去：合成声音、出字幕 / 气泡 / OBS、张嘴（和直播间那几句共用，见 deliver）。
+      // 声音合成好、要出来之前再看一眼：过时了、打到难段前后了就不说。
+      const sent = await deliver(line, wcfg, {
+        label: kindLabel,
+        forLog,
+        check: (now, timing) => {
+          ({ ttsMs, ttsFail } = timing);
+          // 打图中的话过时了就不说：模型或语音合成慢了，或者这一把已经结束了。要念出来时多给几秒。
+          const staleMs = wcfg.voice ? STALE_VOICE_MS : STALE_MS;
+          if (during && (now - startedAt > staleMs || endSeq !== seqAtStart)) {
+            const why = endSeq !== seqAtStart ? '写好时这一把已经结束了' : `写了 ${seconds(now - startedAt)}，超过 ${staleMs / 1000} 秒就过时了`;
+            log(`[osu] 没说成（${kindLabel}）：${why}，丢掉：${forLog(line)}`);
+            logWhen({ dropped: true });
+            return 'stale';
+          }
+          // 写这一句的几秒里打到了难段前后（难段预告开着）：不说了，免得撞上提示音、或者在难的地方插嘴（复核发现：闸门那一刻还不在，写完时已经在了）。
+          // 开局和休息段那两句和闸门一样不压。
+          if (during && event.kind !== 'start' && event.kind !== 'break' && safe(() => headsUp.quiet(now), false)) { noteSkip(event, 'heads-up-quiet', now, forLog(line)); return 'heads-up-quiet'; }
+          return null;
+        },
+      });
+      ({ ttsMs, ttsFail } = sent);
+      if (!sent.ok) {
+        if (sent.error) { lastError = sent.error; logWhen({ dropped: true }); }
+        return { ok: false, reason: sent.reason };
       }
-      const now = d.now();
-      // 打图中的话过时了就不说：模型或语音合成慢了，或者这一把已经结束了。要念出来时多给几秒。
-      const staleMs = wcfg.voice ? STALE_VOICE_MS : STALE_MS;
-      if (during && (now - startedAt > staleMs || endSeq !== seqAtStart)) {
-        const why = endSeq !== seqAtStart ? '写好时这一把已经结束了' : `写了 ${seconds(now - startedAt)}，超过 ${staleMs / 1000} 秒就过时了`;
-        log(`[osu] 没说成（${kindLabel}）：${why}，丢掉：${forLog(line)}`);
-        logWhen({ dropped: true });
-        return { ok: false, reason: 'stale' };
-      }
-      // 写这一句的几秒里打到了难段前后（难段预告开着）：不说了，免得撞上提示音、或者在难的地方插嘴（复核发现：闸门那一刻还不在，写完时已经在了）。
-      // 开局和休息段那两句和闸门一样不压。
-      if (during && event.kind !== 'start' && event.kind !== 'break' && safe(() => headsUp.quiet(now), false)) { noteSkip(event, 'heads-up-quiet', now, forLog(line)); return { ok: false, reason: 'heads-up-quiet' }; }
-      const chars = Array.from(line).length;
-      const talkMs = Math.round(voice && voice.durationMs > 0 ? voice.durationMs : talkMsFor(line));
-      // 嘴怎么动：有声音按声音的响度，没有就按字数假装说（皮肤有张嘴图时用得上，没有的皮肤忽略它）。
-      const mouth = (voice && mouthTrackFromWav(voice.bytes)) || mouthTrackFromText(line, talkMs);
-      // 字幕留多久：有语音就等它念完（时长只当保险）；没有就按字数算，像视频字幕那样一闪而过但读得完。
-      const subtitleMs = voice ? (voice.durationMs > 0 ? voice.durationMs + 2000 : 15_000) : Math.min(7000, Math.max(2600, 1400 + chars * 210));
-      // 本地字幕窗口：出字幕；不出字（气泡 / 只念）时也由它放声音（透明、点不到，看不见）。
-      if (wcfg.output === 'subtitle' || voice) overlay.say({ text: line, audio: voice?.bytes ?? null, ms: subtitleMs, hidden: wcfg.output !== 'subtitle' });
-      // 桌面角色：显示着就跟着张嘴；气泡模式在她头顶冒气泡。
-      let onDesktop = false;
-      try { if (petVisible()) onDesktop = pet.speak({ text: line, durationMs: talkMs, bubble: wcfg.output === 'bubble', mouth }) !== false; } catch {}
-      // OBS 里的角色（tosu counter）：同一句话同步张嘴 + 气泡 / 字幕。
-      let onObs = false;
-      try { onObs = counter?.say({ text: line, durationMs: talkMs, mouth }) === true; } catch {}
-      // 气泡模式、没声音：桌面和 OBS 两边都没显示出来（比如 state.json 刚好写不进去），这句就没人知道，算没说。
-      if (wcfg.output === 'bubble' && !voice && !onDesktop && !onObs) {
-        const counterError = safe(() => counter?.status?.().lastError, null);
-        lastError = counterError?.code ? { ...counterError, at: new Date(d.now()).toISOString() } : { code: 'osu.bubble-nowhere', error: '这一句气泡哪边都没显示出来', hint: '看设置「角色」和「OBS」那两块的提示。', at: new Date(d.now()).toISOString() };
-        delete lastError.ok;
-        log(`[osu] 没说成（${kindLabel}，${lastError.code}，气泡哪边都没显示出来）：${forLog(line)}`);
-        logWhen({ dropped: true });
-        return { ok: false, reason: lastError.code };
-      }
+      const { voice, now } = sent;
       lastSaidAt = now;
       if (event.kind === 'break') song.breakSaid += 1;
       else if (event.kind === 'start') opened.set(`${event.map.title}|${event.map.version}`, now);
@@ -827,16 +885,10 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
       log(`[osu] 说了（${kindLabel}${voice ? '，念了' : ''}）：${forLog(line)}${raw && raw !== line ? `（模型原话：${forLog(raw.slice(0, 80))}）` : ''}`);
       logWhen();
       // 「她最近说的」（设置窗口的二级页，2026-11-27：「有的时候说怪话我没听清」）：字和当时的成绩存下来，声音在内存里留最近 20 句
-      lineSeq += 1;
-      const id = `${now.toString(36)}-${lineSeq}`;
-      store.lines = [...store.lines, {
-        id, at: now, kind: event.kind, ...(event.test ? { test: true } : {}), text: line, ...(raw && raw !== line ? { raw: raw.slice(0, 200) } : {}),
+      recordLine({
+        at: now, kind: event.kind, ...(event.test ? { test: true } : {}), text: line, ...(raw && raw !== line ? { raw: raw.slice(0, 200) } : {}),
         voiced: Boolean(voice), map: event.test ? '' : mapName(event), detail: event.test ? '用一把假成绩试的' : detailOf(event), stats: event.test ? '' : statsOf(event),
-      }].slice(-LINES_KEEP);
-      if (voice) {
-        voices.set(id, { bytes: voice.bytes, durationMs: voice.durationMs, text: line });
-        while (voices.size > VOICES_KEEP) voices.delete(voices.keys().next().value);
-      }
+      }, voice);
       lastError = null;
       persist();
       return { ok: true, text: line };
@@ -1158,5 +1210,59 @@ export function createOsuWatchService({ config, persona, llm, tts = null, overla
     return { ...status(), ...extra };
   }
 
-  return { start, stop, status, act, handleFrame, handleEvent, sync };
+  /**
+   * 直播间那几句（core/live-chat.js）用的嘴：照原样说一句写好的话（不调模型），走和游戏点评同一条路出去。
+   * 游戏点评优先：直播间只在 canSpeak() 时说；它在合成 / 送出时也算 busy，这时来的打图中的事照旧跳过、结束的事排着。
+   * 不算进「今天说了几句」、不影响游戏点评的间隔（那是给模型花钱的上限），但会记进「她最近说的」。
+   */
+  function chatVoice() {
+    const enabled = () => safe(() => watchOf().enabled === true, false);
+    const canSpeak = () => !busy && d.now() >= mouthFreeAt;
+    function phase() {
+      const cur = safe(() => tracker.current(), null);
+      // 回放 / 观战不算在打；tosu 很久没数据了（osu! 关了、tosu 断了）也不算
+      if (!cur || cur.replay || d.now() - lastFrameAt > 15_000) return 'idle';
+      return cur.inBreak ? 'break' : 'play';
+    }
+    const quiet = () => safe(() => headsUp.quiet(d.now()), false) === true;
+    async function chatSay({ text, kind = 'chat', detail = '' } = {}) {
+      const line = String(text ?? '').trim();
+      if (!line) return { ok: false, reason: 'empty' };
+      let wcfg;
+      try { wcfg = watchOf(); } catch { return { ok: false, reason: 'config' }; }
+      if (!wcfg?.enabled) return { ok: false, reason: 'off' };
+      if (busy) return { ok: false, reason: 'busy' };
+      if (d.now() < mouthFreeAt) return { ok: false, reason: 'talking' };
+      busy = true;
+      try {
+        if (wcfg.output === 'bubble' && !petVisible() && !counterShowing()) await locateCounter();
+        try { outputCheck(wcfg); } catch (error) {
+          const failure = failureOf(error);
+          log(`[live] 没说成（${failure.code}）：${failure.error}`);
+          return { ok: false, reason: failure.code };
+        }
+        const sent = await deliver(line, wcfg, { tag: '[live]', label: '直播间', chat: true });
+        if (!sent.ok) return { ok: false, reason: sent.reason };
+        const { voice, now } = sent;
+        const chatDetail = String(detail ?? '').slice(0, 120);
+        // 带上是哪种（弹幕 / 醒目留言 / 礼物……）：总览气泡的「上一句」显示成「回弹幕」「醒目留言」，不是笼统的「直播间」
+        lastComment = { at: now, kind: 'chat', chat: String(kind || 'chat').slice(0, 20), text: line, voiced: Boolean(voice) };
+        log(`[live] 说了：${line}${chatDetail ? `（${chatDetail}）` : ''}`);
+        recordLine({ at: now, kind: 'chat', chat: String(kind || 'chat').slice(0, 20), text: line, voiced: Boolean(voice), map: '', detail: chatDetail, stats: '' }, voice);
+        persist();
+        return { ok: true, text: line };
+      } catch (error) {
+        const failure = failureOf(error, '看日志里 [live] 开头的行。');
+        log(`[live] 没说成（${failure.code}）：${failure.error}`);
+        return { ok: false, reason: failure.code };
+      } finally {
+        busy = false;
+        // 送这一句的时候打完了一把：那件结束的事排着，接着说
+        if (pendingEnd) { const next = safe(watchOf, null); if (next) void drain(next); }
+      }
+    }
+    return { enabled, canSpeak, phase, quiet, say: chatSay };
+  }
+
+  return { start, stop, status, act, handleFrame, handleEvent, sync, chatVoice };
 }

@@ -224,6 +224,123 @@ const baseStatus = () => ({
   assert.ok(!calls.logs.join('\n').includes('SECRET'), '日志里没有密钥');
 }
 
+// ── 直播间（B 站开放平台，2026-12-02）：「下一步」──────────────────────────────────
+{
+  const liveCfg = (over = {}) => ({ enabled: true, signer: 'service', hasCode: true, appId: '', accessKeyId: '', hasAccessKeySecret: false, ...over });
+  const liveSt = (over = {}) => ({ enabled: true, state: 'live', error: null, counts: {}, chat: { queue: 0, said: 0, held: 0, lastLine: null, lastError: null }, serviceReady: true, ...over });
+  const steps = (live, liveConfig) => nextSteps(baseStatus(), { live, liveConfig }).map((step) => [step.code, step.level, step.section]);
+  assert.deepEqual(steps(liveSt(), liveCfg()), [], '连好了：什么都不说');
+  assert.deepEqual(steps(null, null), [], '没接直播间、也没开：什么都不说');
+  assert.deepEqual(steps(liveSt({ state: 'error', error: { code: 'live.bad-code', error: '身份码不对', hint: '重新复制' } }), liveCfg({ enabled: false })), [], '关着的时候连上次的错误也不说');
+  assert.deepEqual(steps(null, liveCfg()), [['live.unavailable', 'error', 'live']], '开着但这个版本没接');
+  assert.deepEqual(steps(liveSt({ state: 'off' }), liveCfg({ hasCode: false })), [['live.no-code', 'warn', 'live']], '没填身份码');
+  // bili-open 自己也报了 live.no-code：只说一次
+  assert.deepEqual(steps(liveSt({ state: 'error', error: { code: 'live.no-code', error: '身份码没填', hint: '去填' } }), liveCfg({ hasCode: false })), [['live.no-code', 'warn', 'live']]);
+  assert.deepEqual(steps(liveSt({ serviceReady: false, state: 'error', error: { code: 'live.no-service', error: '签名服务还没设置', hint: '改用自己的 key' } }), liveCfg()), [['live.no-service', 'warn', 'live']], '签名服务还没开通：说一次，叫他改用自己的 key');
+  assert.ok(nextSteps(baseStatus(), { live: liveSt({ serviceReady: false }), liveConfig: liveCfg() })[0].hint.includes('用自己的开放平台 key'));
+  assert.deepEqual(steps(liveSt({ serviceReady: false }), liveCfg({ signer: 'local', appId: '1', accessKeyId: 'AK', hasAccessKeySecret: true })), [], '用自己的 key 时不管签名服务');
+  assert.deepEqual(steps(liveSt(), liveCfg({ signer: 'local', appId: '1', accessKeyId: 'AK' })), [['live.no-key', 'error', 'live']], '自己的 key 没填全');
+  assert.deepEqual(steps(liveSt({ state: 'off' }), liveCfg({ hasCode: false, signer: 'local' })), [['live.no-code', 'warn', 'live'], ['live.no-key', 'error', 'live']]);
+  // 连接上的错：要自己去改的算出错；会自己重试的只提醒
+  const failed = (code) => liveSt({ state: 'error', error: { code, error: `错误 ${code}`, hint: `怎么办 ${code}`, at: 1 } });
+  assert.deepEqual(steps(failed('live.bad-code'), liveCfg()), [['live.bad-code', 'error', 'live']]);
+  const bad = nextSteps(baseStatus(), { live: failed('live.not-listed'), liveConfig: liveCfg() })[0];
+  assert.deepEqual([bad.text, bad.hint], ['直播间：错误 live.not-listed', '怎么办 live.not-listed'], '用 bili-open 给的错误和该怎么办');
+  for (const code of ['live.busy', 'live.rate-limit', 'live.network', 'live.signer-down']) assert.deepEqual(steps(failed(code), liveCfg()), [[code, 'info', 'live']], code);
+  assert.deepEqual(steps(liveSt({ error: { code: 'live.clock', error: '电脑时间不准', hint: '' } }), liveCfg())[0], ['live.clock', 'error', 'live']);
+  assert.ok(nextSteps(baseStatus(), { live: liveSt({ error: { code: 'live.clock', error: '电脑时间不准', hint: '' } }), liveConfig: liveCfg() })[0].hint, '没给 hint 也有一句该怎么办');
+  // 念 / 回应弹幕失败
+  assert.deepEqual(steps(liveSt({ chat: { queue: 2, said: 1, lastError: { code: 'llm.auth', error: '模型拒绝了 Key', hint: '检查 Key' } } }), liveCfg()), [['llm.auth', 'warn', 'live']]);
+  assert.deepEqual(steps(liveSt({ chat: { queue: 2, said: 1, lastError: '没念出来' } }), liveCfg()), [['live.chat-failed', 'warn', 'live']]);
+  assert.ok(nextSteps(baseStatus(), { live: liveSt({ chat: { lastError: '没念出来' } }), liveConfig: liveCfg() })[0].text.includes('没念出来'));
+  // 和别的提示一起：排在「上一次没说成」后面、人设前面
+  const s = baseStatus(); s.lastError = { code: 'llm.auth', error: 'x', hint: 'y' }; s.persona.personaChars = 0;
+  assert.deepEqual(nextSteps(s, { live: liveSt(), liveConfig: liveCfg({ hasCode: false }) }).map((step) => step.code), ['llm.auth', 'live.no-code', 'persona.empty']);
+}
+
+// ── 直播间：接口 ────────────────────────────────────────────────────────────────
+{
+  const configStore = createConfigStore();
+  configStore.save({ live: { enabled: true, code: 'LIVECODESECRET', signer: 'local', appId: '42', accessKeyId: 'AKID', accessKeySecret: 'SK-SECRET-LIVE' } });
+  const service = { status: () => ({ ...baseStatus(), today: { said: 0 }, plays: [], skipped: [] }), act: async () => ({}) };
+  const opened = [];
+  const logs = [];
+  const base = {
+    configStore, service, skins, llm: {}, tts: {}, overlay: {}, pet: {},
+    shell: { openPath: async () => {}, pickFolder: async () => '', copyText: () => {}, openExternal: async (url) => { opened.push(url); } },
+    info: { version: '1', dataDir: process.env.OSU_PET_HOME, personaFile: 'p.md', rendererBuilt: () => true, logoFound: () => true, logoUrl: 'x' },
+  };
+  const failed = (result, code) => { assert.equal(result.ok, false, JSON.stringify(result).slice(0, 200)); assert.equal(result.code, code); assert.ok(result.error && result.hint, `${code} 要带 error 和 hint`); };
+
+  // 「下一步」里直播那几条（明文存 Key 的那条不管：测试用的是不加密的盒子）
+  const liveCodes = (result) => result.nextSteps.filter((step) => step.section === 'live').map((step) => step.code);
+  // 没接（deps 是 null）：state().live 是 null，按钮给一个说得清的错，不抛
+  const bare = createApi({ ...base, log: (...a) => logs.push(a.join(' ')) });
+  const bareState = await bare.call('state');
+  assert.deepEqual([bareState.ok, bareState.live], [true, null]);
+  assert.deepEqual(liveCodes(bareState), ['live.unavailable'], '开着但没接：下一步里说');
+  failed(await bare.call('live.test'), 'live.unavailable');
+  failed(await bare.call('live.clear'), 'live.unavailable');
+  assert.ok(bare.names.includes('live.test') && bare.names.includes('live.clear'));
+
+  // 接上假的 bili-open / live-chat
+  const calls = { test: 0, clear: 0 };
+  const st = { status: { enabled: true, state: 'live', signer: 'local', roomId: 123, anchorName: '主播A', connectedAt: 5, lastMessageAt: 6, counts: { danmaku: 3, superchat: 1, gift: 2, guard: 0, enter: 0, like: 9 }, error: null }, testFails: null, statusThrows: false, chatThrows: false, ready: true };
+  const biliOpen = {
+    status: () => { if (st.statusThrows) throw new Error('STATUS_BROKEN'); return st.status; },
+    test: async () => { calls.test += 1; if (st.testFails) throw st.testFails; return { ok: true, anchor: { name: '主播A', roomId: 123 } }; },
+  };
+  const liveChat = {
+    status: () => { if (st.chatThrows) throw new Error('CHAT_BROKEN'); return { queue: 4, said: 7, held: 1, lastLine: { at: 1, text: '谢谢', kind: 'gift' }, lastError: null }; },
+    clear: () => { calls.clear += 1; },
+  };
+  const api = createApi({ ...base, biliOpen, liveChat, liveServiceReady: () => st.ready, log: (...a) => logs.push(a.join(' ')) });
+  const full = await api.call('state');
+  assert.equal(full.ok, true);
+  assert.deepEqual([full.live.state, full.live.roomId, full.live.anchorName, full.live.counts.danmaku, full.live.chat.queue, full.live.chat.said, full.live.serviceReady], ['live', 123, '主播A', 3, 4, 7, true], 'state().live = bili-open 的状态 + chat');
+  assert.ok(!JSON.stringify(full).includes('SECRET'), '身份码 / secret 不进返回值');
+  assert.deepEqual([full.config.live.hasCode, full.config.live.hasAccessKeySecret, full.config.live.code, full.config.live.accessKeySecret], [true, true, undefined, undefined]);
+  assert.deepEqual(liveCodes(full), [], '都好：没有直播相关的提示');
+  assert.equal(st.status.chat, undefined, '不改 bili-open 给的对象');
+
+  const tested = await api.call('live.test');
+  assert.deepEqual([tested.ok, tested.anchor, calls.test, tested.live.state], [true, { name: '主播A', roomId: 123 }, 1, 'live'], '测试连接：报出是谁的直播间，顺带最新的状态');
+  st.testFails = codedError('live.bad-code', '身份码不对（7007）', '重新复制身份码');
+  failed(await api.call('live.test'), 'live.bad-code');
+  st.testFails = new Error('boom');
+  failed(await api.call('live.test'), 'app.unexpected');
+  assert.ok(logs.some((line) => line.includes('live.test') && line.includes('live.bad-code')), '失败记了日志');
+
+  const cleared = await api.call('live.clear');
+  assert.deepEqual([cleared.ok, calls.clear, cleared.live.chat.queue], [true, 1, 4]);
+
+  // 签名服务没开通：state 里看得出来，「下一步」也说（本地签名时不说）
+  st.ready = false;
+  assert.equal((await api.call('state')).live.serviceReady, false);
+  configStore.save({ live: { signer: 'service' } });
+  assert.deepEqual(liveCodes(await api.call('state')), ['live.no-service']);
+  configStore.save({ live: { signer: 'local' } });
+  // 读状态出错：不拖垮整个设置页
+  st.statusThrows = true;
+  st.chatThrows = true;
+  const broken = await api.call('state');
+  assert.deepEqual([broken.ok, broken.live.state, broken.live.chat], [true, 'error', null]);
+  assert.ok(broken.live.error.error.includes('STATUS_BROKEN') && broken.live.error.hint);
+  assert.ok(broken.nextSteps.some((step) => step.section === 'live' && step.level === 'error'));
+  st.statusThrows = false;
+  st.chatThrows = false;
+  // 没给 liveServiceReady：不知道（null），不乱报
+  const noReady = createApi({ ...base, biliOpen, liveChat });
+  assert.equal((await noReady.call('state')).live.serviceReady, null);
+
+  // 开放平台的页面能开；长得像的不行
+  assert.equal((await api.call('external.open', { url: 'https://open-live.bilibili.com/' })).ok, true);
+  for (const nope of ['https://open-live.bilibili.com.evil.example/', 'http://open-live.bilibili.com/', 'https://open-live.bilibili.com/../x']) failed(await api.call('external.open', { url: nope }), 'api.bad-argument');
+  assert.deepEqual(opened, ['https://open-live.bilibili.com/']);
+  assert.ok(!logs.join('\n').includes('SECRET'), '日志里没有密钥');
+  configStore.save({ live: { enabled: false, code: '', accessKeySecret: '' } });
+}
+
 // ── 开机自启（2026-11-21）──────────────────────────────────────────────────────
 {
   const { createAutostart } = await import('../app/autostart.js');

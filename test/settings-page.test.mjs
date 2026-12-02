@@ -22,7 +22,7 @@ const all = (re) => [...html.matchAll(re)].map((m) => m[1]);
     'persona.name', 'persona.ownerName', 'persona.ownerPronoun', 'llm.provider', 'llm.model', 'llm.baseUrl', 'tts.appId', 'tts.speaker', 'tts.resourceId', 'tts.speed',
     'pet.enabled', 'pet.scale', 'counter.enabled', 'rulers.bpmVeryFast', 'rulers.bpmFast', 'rulers.bpmSlowMax', 'rulers.arSlowBelow', 'rulers.arFastAbove', 'rulers.bpmVeryFastNote'];
   for (const key of expected) assert.ok(cfg.has(key), `设置项 ${key} 不见了`);
-  assert.deepEqual(new Set(all(/data-secret="([^"]+)"/g)), new Set(['llm.apiKey', 'tts.accessKey', 'tts.breezeKey', 'osuApi.clientSecret']));
+  assert.deepEqual(new Set(all(/data-secret="([^"]+)"/g)), new Set(['llm.apiKey', 'tts.accessKey', 'tts.breezeKey', 'osuApi.clientSecret', 'live.code', 'live.accessKeySecret']));
   assert.ok(cfg.has('osuApi.clientId'), 'osu! 官网 OAuth 应用的 Client ID');
   const calls = new Set(all(/data-call="([^"]+)"/g));
   for (const name of ['watch.test', 'persona.open', 'llm.test', 'tts.test', 'skin.import', 'skins.open', 'pet.recenter', 'tosu.pickDir', 'counter.sync', 'plays.clear', 'data.open', 'osuapi.test']) assert.ok(calls.has(name), `按钮 ${name} 不见了`);
@@ -34,7 +34,7 @@ const all = (re) => [...html.matchAll(re)].map((m) => m[1]);
 {
   const pages = all(/<section class="page" data-page="([^"]+)"/g);
   const navPages = all(/<a href="#[^"]+" data-page="([^"]+)"/g);
-  assert.deepEqual(pages, ['overview', 'pet', 'watch', 'persona', 'llm', 'tts', 'obs', 'advanced'], '顺序：总览、角色、说话、人设、模型、语音、OBS、高级（2026-11-22 用户）');
+  assert.deepEqual(pages, ['overview', 'pet', 'watch', 'persona', 'llm', 'tts', 'obs', 'live', 'advanced'], '顺序：总览、角色、说话、人设、模型、语音、OBS、直播、高级（2026-11-22 用户；2026-12-02 加「直播」）');
   assert.deepEqual(navPages, pages, '左边每个页签都有一页');
   assert.ok(js.includes(`const PAGES = ${JSON.stringify(pages).replace(/"/g, "'").replace(/,/g, ', ')};`), 'settings.js 认得每一页');
   // 一开始只有总览不藏
@@ -58,6 +58,58 @@ const all = (re) => [...html.matchAll(re)].map((m) => m[1]);
   // OBS 页：先开 tosu 再开 OBS，出不来时怎么刷新（2026-11-27：OBS 先开时页面加载失败、不会重试，朋友那边角色不见了）
   const order = /<p class="note obs-order" id="obs-order">([\s\S]*?)<\/p>/.exec(html);
   assert.ok(order && order[1].includes('先开 tosu，再开 OBS') && order[1].includes('刷新当前页面的缓存'), 'OBS 页有「先开 tosu 再开 OBS」和怎么刷新');
+}
+
+// ── 直播页（2026-12-02）：设置项、密钥、按钮、开放平台的链接 ─────────────────────────
+{
+  const page = /<section class="page" data-page="live" id="live" hidden>([\s\S]*?)\n  <\/section>\n/.exec(html);
+  assert.ok(page, '有「直播」这一页');
+  const body = page[1];
+  const inPage = (re) => [...body.matchAll(re)].map((m) => m[1]);
+  const cfg = new Set(inPage(/data-cfg="([^"]+)"/g));
+  const { DEFAULTS } = await import('../core/config.js');
+  // live 段里除了两个密钥和 signerUrl（开发者自己调试签名服务用，不放界面上），每一项都能在页面上改
+  const expected = Object.keys(DEFAULTS.live).filter((key) => !['code', 'accessKeySecret', 'signerUrl'].includes(key)).map((key) => `live.${key}`);
+  for (const key of expected) assert.ok(cfg.has(key), `直播页缺设置项 ${key}`);
+  for (const key of cfg) assert.ok(key.startsWith('live.') && key.slice(5) in DEFAULTS.live, `直播页的 ${key} 不是 live 段的设置项`);
+  assert.deepEqual(new Set(inPage(/data-secret="([^"]+)"/g)), new Set(['live.code', 'live.accessKeySecret']), '身份码和 access_key_secret 是密钥输入框');
+  assert.ok(/<input type="password" autocomplete="off" data-secret="live.code" placeholder="还没填">/.test(body), '身份码和别的 Key 一样：密码框、不自动填、placeholder 一样');
+  assert.ok(body.includes('直播中心 → 我的直播间 → 身份码') && body.includes('只能连你自己的直播间'), '告诉他身份码在哪找');
+  // 签名方式两个选项；选「自己的 key」才露出三项
+  assert.deepEqual(inPage(/value="(service|local)" data-cfg="live.signer"/g), ['service', 'local']);
+  assert.ok(body.includes('用 TomoPet 的签名服务（只填身份码）') && body.includes('用自己的开放平台 key'));
+  const local = /<div id="live-local" hidden>([\s\S]*?)\n      <\/div>\n/.exec(body);
+  assert.ok(local && ['live.appId', 'live.accessKeyId', 'live.accessKeySecret'].every((key) => local[1].includes(`"${key}"`)), '自己的 key 那三项在 #live-local 里，一开始藏着');
+  assert.ok(local[1].includes('data-open-url="https://open-live.bilibili.com/"'), '有开放平台的链接');
+  assert.ok(/<p class="note live-warn" id="live-no-service" hidden><b>TomoPet 的签名服务还没开通<\/b>[\s\S]*?用自己的开放平台 key/.test(body), '签名服务没开通时说清楚、叫他用自己的 key');
+  const noService = /<p class="note live-warn" id="live-no-service" hidden>([\s\S]*?)<\/p>/.exec(body)[1];
+  assert.ok(!/还在申请|审核|（/.test(noService), '只说签名服务还没开通，不替开发者猜原因（2026-12-02）');
+  // 她怎么说：三种模式、打图时两种
+  assert.deepEqual(inPage(/<option value="(read|reply|readThenReply)">/g), ['read', 'reply', 'readThenReply']);
+  assert.ok(body.includes('>原样念出来<') && body.includes('>用她的口吻回应<') && body.includes('>先念出来再回应<'));
+  assert.deepEqual(inPage(/value="(hold|normal)" data-cfg="live.duringPlay"/g), ['hold', 'normal']);
+  assert.ok(body.includes('先攒着，休息段和选歌时再说（醒目留言照常）') && body.includes('>照常说<'));
+  assert.ok(/<input type="number" min="2" max="120" data-cfg="live.minGapSec">/.test(body), '间隔的范围和设置一致');
+  assert.ok(/<input type="number" min="0" max="10000" step="0.1" data-cfg="live.giftMinYuan">/.test(body));
+  assert.ok(/<input type="number" min="1" max="50" data-cfg="live.maxQueue">/.test(body));
+  // 礼物的两个子选项在一块（礼物关着时变淡）；关注摆着但点不了，说明为什么
+  const gift = /<div class="live-sub" id="live-gift-opts">([\s\S]*?)\n      <\/div>\n/.exec(body);
+  assert.ok(gift && gift[1].includes('data-cfg="live.thankFreeGifts"') && gift[1].includes('data-cfg="live.giftMinYuan"'));
+  assert.ok(body.includes('人多时会很吵') && body.includes('限流'), '进房欢迎有提醒');
+  const follow = /<label class="toggle disabled" id="live-follow"[^>]*>([\s\S]*?)<\/label>/.exec(body);
+  assert.ok(follow && follow[1].includes('开放平台不提供关注消息') && /<input type="checkbox" class="switch" disabled/.test(follow[1]) && !follow[1].includes('data-cfg'), '关注：点不了、不存设置、说明原因');
+  // 按钮、状态
+  assert.deepEqual(inPage(/data-call="([^"]+)"/g), ['live.test', 'live.clear']);
+  for (const id of ['live-status', 'live-counts', 'live-queue', 'live-last', 'live-local', 'live-no-service', 'live-gift-opts']) assert.ok(body.includes(`id="${id}"`), `缺 #${id}`);
+  assert.ok(!/innerHTML/.test(js), '页面脚本不用 innerHTML');
+  // 开放平台的地址在 api.js 允许打开的范围里
+  const api = fs.readFileSync(path.join(ROOT, 'app', 'api.js'), 'utf8');
+  assert.ok(api.includes("export const BILI_OPEN_LIVE_PAGE = 'https://open-live.bilibili.com/';") && api.includes('target === BILI_OPEN_LIVE_PAGE'), 'external.open 允许开放平台');
+  // 页签：在 OBS 和高级之间，图标和别的一样是线条 svg
+  assert.ok(/<a href="#obs" data-page="obs">[\s\S]*?<\/a>\n    <a href="#live" data-page="live"><svg viewBox="0 0 24 24">[\s\S]*?<\/svg><span>直播<\/span><\/a>\n    <a href="#advanced"/.test(html), '直播在 OBS 和高级之间');
+  assert.ok(js.includes("'live.code': config.live && config.live.hasCode") && js.includes("'live.accessKeySecret': config.live && config.live.hasAccessKeySecret"), '已填的密钥显示「已填」');
+  assert.ok(js.includes('renderLive(latest.live, config.live);'));
+  assert.ok(fs.readFileSync(path.join(ROOT, 'app', 'smoke.js'), 'utf8').includes("'obs', 'live', 'advanced'"), '离屏自检也截直播页');
 }
 
 // ── 离屏自检和外面用到的元素都在；样式是深色 ──────────────────────────────────
@@ -133,7 +185,7 @@ class FakeNode {
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
   setAttribute(key, value) { this.attrs[key] = value; }
 }
-const fakeDocument = { createElement: (tag) => new FakeNode(tag) };
+const fakeDocument = { createElement: (tag) => new FakeNode(tag), createTextNode: (text) => { const node = new FakeNode('#text'); node.textContent = text; return node; } };
 /** 从 settings.js 里按名字取出一个函数的源码（跳过参数里的花括号，按花括号配对找到函数体的结尾）。 */
 function pick(name) {
   const start = js.indexOf(`function ${name}(`);
@@ -153,6 +205,21 @@ const el = new Function('document', `${pick('el')}\nreturn el;`)(fakeDocument);
   const playResult = new Function('rankName', 'RESULT', `${pick('playResult')}\nreturn playResult;`)(rankName, {});
   assert.equal(playResult({ result: 'finish', rank: 'SH', pp: 211 }), '银S 211pp');
   assert.ok(js.includes("(play.fullCombo ? 'FC' : rankName(play.rank))") && js.includes('RANK_CLASS(play.rank)'), '总览的方块写叫法，class 用原代号');
+}
+
+// 「她最近说的」和总览气泡：直播间那几句不显示成 chat（2026-12-02）
+{
+  const KIND = /const KIND = (\{[^}]+\});/.exec(js)[1];
+  const CHAT_KIND = /const CHAT_KIND = (\{[^}]+\});/.exec(js)?.[1];
+  assert.ok(CHAT_KIND, 'settings.js 有 CHAT_KIND');
+  const kindName = new Function(`const KIND = ${KIND};\nconst CHAT_KIND = ${CHAT_KIND};\n${pick('kindName')}\nreturn kindName;`)();
+  assert.deepEqual(['danmaku', 'superchat', 'gift', 'guard', 'enter'].map((chat) => kindName({ kind: 'chat', chat })), ['回弹幕', '醒目留言', '礼物', '上舰', '进房']);
+  assert.equal(kindName({ kind: 'chat' }), '直播间', '没记哪种（总览的 lastComment）');
+  assert.equal(kindName({ kind: 'chat', chat: 'chat' }), '直播间');
+  assert.equal(kindName({ kind: 'finish' }), '打完');
+  assert.equal(kindName({ kind: 'finish', test: true }), '试一句');
+  assert.equal(kindName({ kind: 'weird' }), 'weird');
+  assert.ok(js.includes('${kindName(last)}') && js.includes('text: kindName(item) }'), '气泡和「她最近说的」都用 kindName');
 }
 
 // 「下一步」每 1.5 秒刷新：内容没变就不重画，正在点的那一条还是原来那个元素（不然按下和松开之间换了元素，点击就丢了）
@@ -250,6 +317,59 @@ const el = new Function('document', `${pick('el')}\nreturn el;`)(fakeDocument);
   assert.deepEqual(titles(), ['模型没通', '已保存 3', '已保存 4', '已保存 5'], '连着几个「已保存」挤不掉没看的错误');
   for (let i = 1; i <= 5; i += 1) toast(`错 ${i}`, { error: true });
   assert.deepEqual(titles(), ['错 2', '错 3', '错 4', '错 5'], '全是红色时挤掉最早的');
+}
+
+// 直播页的显示（2026-12-02）：状态那一行、收到多少、排队
+{
+  const textOf = (nodes) => nodes.filter(Boolean).map((node) => node.textContent).join('|');
+  const clock = (at) => `T${at}`;
+  const pill = (text, kind) => el('span', { class: `pill ${kind}`, text });
+  const counts = /const LIVE_COUNT_NAMES = (\[[^;]+\]);/.exec(js)[1];
+  const fns = new Function('document', 'el', 'pill', 'clock', '$', 'setChildren',
+    `const LIVE_COUNT_NAMES = ${counts};\n${pick('liveCountsText')}\n${pick('liveQueueText')}\n${pick('liveNoService')}\n${pick('liveStatusNodes')}\n${pick('renderLive')}\nreturn { liveCountsText, liveQueueText, liveNoService, liveStatusNodes, renderLive };`);
+  const nodes = {};
+  const $ = (selector) => {
+    if (!nodes[selector]) {
+      const node = new FakeNode('div');
+      const on = new Set();
+      Object.defineProperty(node, 'classList', { value: { on, toggle: (name, yes) => { if (yes) on.add(name); else on.delete(name); } } });
+      nodes[selector] = node;
+    }
+    return nodes[selector];
+  };
+  const setChildren = (node, ...children) => node.replaceChildren(...children.filter(Boolean));
+  const { liveCountsText, liveQueueText, liveNoService, liveStatusNodes, renderLive } = fns(fakeDocument, el, pill, clock, $, setChildren);
+  const cfg = { enabled: true, signer: 'service', hasCode: true, appId: '', accessKeyId: '', hasAccessKeySecret: false, gift: true };
+  assert.equal(liveCountsText({ danmaku: 12, superchat: 1, gift: 0, guard: 2, enter: 0, like: 30 }), '弹幕 12 · 醒目留言 1 · 上舰 2 · 点赞 30');
+  assert.equal(liveCountsText({}), '还没有');
+  assert.equal(liveCountsText(null), '还没有');
+  assert.equal(liveQueueText({ queue: 3, said: 10, held: 2 }), '排着 3 条 · 已经说了 10 条 · 先攒着 2 条（打图中或难段前后）');
+  assert.equal(liveQueueText({ queue: 0, said: 0, held: 0 }), '排着 0 条 · 已经说了 0 条');
+  assert.equal(liveQueueText(null), '—');
+  assert.equal(textOf(liveStatusNodes(null, cfg)), '用不了| 这个版本没有接 B 站直播间，重开程序试试。');
+  assert.equal(textOf(liveStatusNodes({ state: 'live', anchorName: '<b>主播</b>', roomId: 123 }, cfg)), '已连上| 「<b>主播</b>」的直播间（123）', '主播名原样当字放');
+  assert.equal(textOf(liveStatusNodes({ state: 'connecting' }, cfg)), '连接中…');
+  assert.equal(textOf(liveStatusNodes({ state: 'off' }, { ...cfg, enabled: false })), '未开| 打开上面的「读直播间弹幕」就会连上。');
+  const err = liveStatusNodes({ state: 'error', error: { code: 'live.bad-code', error: '身份码不对', hint: '重新复制身份码' } }, cfg);
+  assert.equal(textOf(err), '没连上| 身份码不对|重新复制身份码|live.bad-code', '出错：哪里不对 + 该怎么办 + 错误码');
+  assert.equal(err[0].className, 'pill bad');
+  assert.equal(textOf(liveStatusNodes({ state: 'off' }, { ...cfg, hasCode: false })), '还没连上| 还没填身份码。');
+  assert.equal(textOf(liveStatusNodes({ state: 'off' }, { ...cfg, signer: 'local', appId: '1' })), '还没连上| 自己的 key 还没填全。');
+  assert.equal(textOf(liveStatusNodes({ state: 'off', serviceReady: false }, cfg)), '还没连上| TomoPet 的签名服务还没开通。');
+  assert.equal(liveNoService({ serviceReady: false }, cfg), true);
+  assert.equal(liveNoService({ serviceReady: true, error: { code: 'live.no-service' } }, cfg), true, '连的时候报了也算');
+  assert.equal(liveNoService({ serviceReady: false }, { ...cfg, signer: 'local' }), false, '用自己的 key：不提');
+  assert.equal(liveNoService(null, cfg), false);
+  renderLive({ state: 'live', anchorName: '主播A', roomId: 9, serviceReady: true, counts: { danmaku: 2 }, lastMessageAt: 5, chat: { queue: 1, said: 4, held: 0, lastLine: { at: 7, text: '谢谢观众A', kind: 'gift' }, lastError: { error: '模型超时' } } }, { ...cfg, signer: 'local', gift: false });
+  assert.deepEqual([$('#live-local').hidden, $('#live-no-service').hidden, $('#live-gift-opts').classList.on.has('off')], [false, true, true], '自己的 key：露出三项；礼物关着：子选项变淡');
+  assert.equal($('#live-counts').textContent, '弹幕 2（最近一条 T5）');
+  assert.equal($('#live-queue').textContent, '排着 1 条 · 已经说了 4 条');
+  assert.equal($('#live-last').textContent, 'T7「谢谢观众A」　之后没说成：模型超时');
+  assert.equal(textOf($('#live-status').children), '已连上| 「主播A」的直播间（9）');
+  renderLive({ state: 'off', serviceReady: false, counts: {}, chat: null }, cfg);
+  assert.deepEqual([$('#live-local').hidden, $('#live-no-service').hidden, $('#live-gift-opts').classList.on.has('off')], [true, false, false], '签名服务没开通：露出提示');
+  renderLive(null, cfg);
+  assert.deepEqual([$('#live-counts').textContent, $('#live-queue').textContent, $('#live-last').textContent], ['—', '—', '还没说过']);
 }
 
 console.log('settings-page: ok');

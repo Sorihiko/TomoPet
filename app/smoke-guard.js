@@ -12,13 +12,14 @@
 // 一个肯定连不上的本机地址（端口 1 没人监听）：自检里「看你打 osu!」照常跑，只是永远连不上。
 export const SMOKE_TOSU_URL = 'ws://127.0.0.1:1/websocket/v2';
 
-/** 自检时程序读到的设置：tosu 地址换成连不上的，OBS 页面关掉。别的照原样（自检要测它们）。 */
+/** 自检时程序读到的设置：tosu 地址换成连不上的，OBS 页面关掉，B 站直播间不连（不连网）。别的照原样（自检要测它们）。 */
 export function isolateConfig(config) {
   const c = config && typeof config === 'object' ? config : {};
   return {
     ...c,
     watch: { ...(c.watch || {}), url: SMOKE_TOSU_URL },
     counter: { ...(c.counter || {}), enabled: false, tosuDir: '' },
+    live: { ...(c.live || {}), enabled: false },
   };
 }
 

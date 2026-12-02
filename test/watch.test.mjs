@@ -305,7 +305,7 @@ const event = (kind, extra = {}) => ({
 // ── 2. 假依赖 ────────────────────────────────────────────────────────────────
 function harness({ config = {}, petVisible = true, withPet = true, counter = null, headsUp = null, memory = null } = {}) {
   const state = { clock: Date.parse('2026-11-19T20:00:00+08:00'), llmReady: true, reply: 'LINE', delayMs: 0, completeFails: false, onComplete: null, petVisible, tts: { bytes: Buffer.from('RIFF_FAKE_WAV'), durationMs: 1800 }, ttsDelayMs: 0, overlayFails: false };
-  const calls = { complete: [], subtitles: [], synth: [], petSpeak: [], remember: [], sockets: [], logs: [], overlayStops: 0 };
+  const calls = { complete: [], subtitles: [], synth: [], petSpeak: [], remember: [], sockets: [], logs: [], overlayStops: 0, sleeps: [] };
   const cfg = { ...DEFAULTS.watch, ...TEST_WATCH, enabled: true, output: 'subtitle', ...config };
   const service = watch.createOsuWatchService({
     config: () => ({ watch: cfg, rulers: DEFAULTS.rulers }),
@@ -338,6 +338,8 @@ function harness({ config = {}, petVisible = true, withPet = true, counter = nul
       // 「这是张什么图」换成假的：不去读真的谱面文件、不去问真的 tosu
       mapInfo: { onFrame: () => {}, get: () => state.mapInfo ?? null, status: () => ({ last: null }) },
       now: () => state.clock,
+      // 等（游戏那句等直播间那句念完）：假时钟往前拨，不真等
+      sleep: async (ms) => { calls.sleeps.push(ms); state.clock += ms; },
       connect: (url) => {
         const listeners = {};
         const socket = { url, closed: false, addEventListener: (type, fn) => { (listeners[type] ??= []).push(fn); }, close() { this.closed = true; }, fire: (type, payload = {}) => (listeners[type] ?? []).forEach((fn) => fn(payload)) };
@@ -1300,6 +1302,242 @@ async function summaryOf(plays) {
   assert.deepEqual(await service.handleEvent(event('combo-break', { at: state.clock, lostCombo: 300 })), { said: false, reason: 'heads-up-quiet' });
   assert.equal(calls.subtitles.length, shown, '没出字幕、没出声');
   state.onComplete = null;
+}
+
+// ── 直播间那几句用的嘴（chatVoice，core/live-chat.js 用）────────────────────────
+{
+  // 照原样说一句：出字幕、记进「她最近说的」（kind chat + detail）、写日志；嘴在这句念完前不空
+  fs.rmSync(PLAYS, { force: true });
+  const { state, calls, service, cfg } = harness();
+  const chat = service.chatVoice();
+  assert.equal(chat.enabled(), true);
+  assert.equal(chat.canSpeak(), true, '刚开始嘴是空的');
+  assert.equal(chat.phase(), 'idle', '没在打');
+  assert.equal(chat.quiet(), false, '难段预告关着');
+  const said = await chat.say({ text: 'VIEWER说：你好', kind: 'danmaku', detail: '念弹幕「你好」' });
+  assert.deepEqual(said, { ok: true, text: 'VIEWER说：你好' });
+  assert.equal(calls.complete.length, 0, '不调模型');
+  assert.equal(calls.subtitles.at(-1).text, 'VIEWER说：你好');
+  assert.equal(calls.petSpeak.at(-1).text, 'VIEWER说：你好', '桌面角色跟着张嘴');
+  assert.ok(calls.logs.includes('[live] 说了：VIEWER说：你好（念弹幕「你好」）'), calls.logs.join('\n'));
+  const line = service.status().said[0];
+  assert.deepEqual([line.kind, line.chat, line.text, line.detail, line.voiced], ['chat', 'danmaku', 'VIEWER说：你好', '念弹幕「你好」', false]);
+  assert.equal(service.status().lastComment.kind, 'chat');
+  assert.equal(service.status().lastComment.chat, 'danmaku', '「上一句」带上是哪种，气泡显示「回弹幕」');
+  assert.equal(service.status().today.said, 0, '不算进今天说的句数（那是给模型花钱的上限）');
+  assert.ok(JSON.parse(fs.readFileSync(PLAYS, 'utf8')).lines.some((l) => l.kind === 'chat' && l.detail === '念弹幕「你好」'), '落盘');
+  // 没声音：按字数算张嘴时长
+  assert.equal(chat.canSpeak(), false, '还在说');
+  assert.deepEqual(await chat.say({ text: '第二句' }), { ok: false, reason: 'talking' }, '不抢上一句');
+  state.clock += watch.talkMsFor('VIEWER说：你好') - 1;
+  assert.equal(chat.canSpeak(), false);
+  state.clock += 1;
+  assert.equal(chat.canSpeak(), true, '念完了');
+  // 不影响游戏点评的间隔：马上来开局、断连照说
+  await service.handleEvent(event('start', { at: state.clock }));
+  assert.equal(chat.canSpeak(), false, '游戏那句也占着嘴');
+  state.clock += 41_000;
+  assert.equal((await service.handleEvent(event('combo-break', { at: state.clock, lostCombo: 300 }))).said, true);
+  // 空的话、功能关着
+  state.clock += 60_000;
+  assert.deepEqual(await chat.say({ text: '   ' }), { ok: false, reason: 'empty' });
+  cfg.enabled = false;
+  assert.equal(chat.enabled(), false);
+  assert.deepEqual(await chat.say({ text: 'X' }), { ok: false, reason: 'off' });
+  cfg.enabled = true;
+  // 没地方出：不显示字幕又不念
+  cfg.output = 'none';
+  assert.deepEqual(await chat.say({ text: 'X' }), { ok: false, reason: 'osu.no-output' });
+  assert.ok(calls.logs.some((l) => l.startsWith('[live] 没说成（osu.no-output）')));
+  cfg.output = 'subtitle';
+  assert.equal(chat.canSpeak(), true, '没说成不占嘴');
+  // 气泡模式、桌面角色藏着、OBS 也没装：没声音就没说成，不占嘴
+  cfg.output = 'bubble';
+  state.petVisible = false;
+  cfg.voice = true;
+  state.ttsReady = false;
+  state.tts = new Error('TTS_DOWN');
+  assert.equal((await chat.say({ text: 'X' })).ok, false);
+  assert.equal(chat.canSpeak(), true);
+  fs.rmSync(PLAYS, { force: true });
+}
+{
+  // 念出来：嘴按声音的时长占着；声音可以再听一遍
+  fs.rmSync(PLAYS, { force: true });
+  const { state, calls, service } = harness({ config: { voice: true } });
+  const chat = service.chatVoice();
+  state.tts = { bytes: Buffer.from('RIFF_FAKE_WAV'), durationMs: 2500 };
+  assert.deepEqual(await chat.say({ text: 'CHAT_LINE', kind: 'superchat', detail: '念醒目留言（30元）' }), { ok: true, text: 'CHAT_LINE' });
+  assert.deepEqual(calls.synth, ['CHAT_LINE']);
+  assert.equal(calls.subtitles.at(-1).text, 'CHAT_LINE');
+  assert.ok(Buffer.isBuffer(calls.subtitles.at(-1).audio), '带着声音');
+  assert.equal(service.status().said[0].voiced, true);
+  assert.equal(service.status().said[0].canReplay, true, '可以再听一遍');
+  state.clock += 2499;
+  assert.equal(chat.canSpeak(), false, '声音 2.5 秒，还没念完');
+  state.clock += 1;
+  assert.equal(chat.canSpeak(), true);
+}
+{
+  // 合成的时候算 busy：再说不行；打图中的事跳过、结束的事排着，直播间那句说完接着说
+  fs.rmSync(PLAYS, { force: true });
+  const { state, calls, service } = harness({ config: { voice: true } });
+  const chat = service.chatVoice();
+  state.reply = (n) => `GAME_${n}`;
+  await service.handleEvent(event('start', { at: state.clock }));
+  state.clock += 60_000;
+  const realTts = state.tts;
+  let release;
+  state.tts = new Promise((resolve) => { release = resolve; });
+  const chatting = chat.say({ text: 'CHAT_LINE', kind: 'danmaku', detail: '念弹幕「x」' });
+  await tick(10);
+  assert.equal(chat.canSpeak(), false, '合成的时候不能再说');
+  assert.deepEqual(await chat.say({ text: 'OTHER' }), { ok: false, reason: 'busy' });
+  assert.deepEqual(await service.handleEvent(event('combo-break', { at: state.clock, lostCombo: 300 })), { said: false, reason: 'busy' }, '打图中的事跳过（和她在写上一句时一样）');
+  assert.deepEqual(await service.handleEvent(event('finish', { at: state.clock, rank: 'S' })), { said: false, reason: 'queued' }, '结束的事排着');
+  state.tts = realTts;
+  release(realTts);
+  assert.equal((await chatting).ok, true);
+  await tick(30);
+  assert.deepEqual(calls.subtitles.map((l) => l.text), ['GAME_1', 'CHAT_LINE', 'GAME_2'], '排着的结束那句接着说');
+  assert.deepEqual(calls.sleeps, [1800], '等直播间那句（声音 1.8 秒）念完再出');
+  assert.ok(calls.complete.at(-1).user.includes('打完了'));
+  assert.equal(service.status().plays.length, 1, '成绩照记');
+}
+{
+  // 游戏那句不掐直播间那句：等它念完（最多 6 秒）再出字幕 / 出声 / 张嘴 / OBS
+  fs.rmSync(PLAYS, { force: true });
+  const counterSays = [];
+  const counter = { status: () => ({ enabled: true, installed: true, lastError: null }), say: (o) => { counterSays.push({ text: o.text, at: state.clock }); return true; }, react() {} };
+  const { state, calls, service } = harness({ config: { voice: true }, counter });
+  const chat = service.chatVoice();
+  state.reply = (n) => `GAME_${n}`;
+  state.tts = { bytes: Buffer.from('RIFF_FAKE_WAV'), durationMs: 2500 };
+  const chatAt = state.clock;
+  assert.equal((await chat.say({ text: 'SC_LINE', kind: 'superchat' })).ok, true);
+  // 醒目留言念到一半打完了：结束那句等它念完
+  state.clock += 1000;
+  assert.equal((await service.handleEvent(event('finish', { at: state.clock, rank: 'S' }))).said, true);
+  assert.deepEqual(calls.sleeps, [1500], '还剩 1.5 秒');
+  assert.equal(counterSays.at(-1).text, 'GAME_1');
+  assert.equal(counterSays.at(-1).at, chatAt + 2500, '直播间那句念完才出');
+  assert.equal(calls.petSpeak.at(-1).text, 'GAME_1');
+  // 游戏那句不等游戏那句（照旧）
+  calls.sleeps.length = 0;
+  state.clock += 60_000;
+  assert.equal((await service.handleEvent(event('start', { at: state.clock }))).said, true);
+  state.clock += 100;
+  assert.equal(chat.canSpeak(), false, '开局那句还在念');
+  assert.equal((await service.handleEvent(event('finish', { at: state.clock, rank: 'B' }))).said, true);
+  assert.deepEqual(calls.sleeps, [], '上一句是游戏的：不等');
+  // 直播间那句很长：最多等 6 秒
+  state.clock += 60_000;
+  state.tts = { bytes: Buffer.from('RIFF_FAKE_WAV'), durationMs: 20_000 };
+  assert.equal((await chat.say({ text: 'LONG_SC' })).ok, true);
+  assert.equal((await service.handleEvent(event('finish', { at: state.clock, rank: 'A' }))).said, true);
+  assert.deepEqual(calls.sleeps, [watch.CHAT_FINISH_WAIT_MS], '最多等 6 秒');
+}
+{
+  // 打图中途那句（直播间 duringPlay = normal 时会撞上）：等完再看过时；没过时照说
+  fs.rmSync(PLAYS, { force: true });
+  const { state, calls, service } = harness({ config: { voice: true } });
+  const chat = service.chatVoice();
+  state.reply = (n) => `GAME_${n}`;
+  state.tts = { bytes: Buffer.from('RIFF_FAKE_WAV'), durationMs: 20_000 };
+  assert.equal((await chat.say({ text: 'SC_LINE' })).ok, true);
+  // 模型写了 11 秒，再等 6 秒：17 秒，超过 16 秒就过时了（不等的话 11 秒还不过时）
+  state.delayMs = 11_000;
+  assert.deepEqual(await service.handleEvent(event('combo-break', { at: state.clock, lostCombo: 300 })), { said: false, reason: 'stale' });
+  assert.deepEqual(calls.sleeps, [watch.CHAT_FINISH_WAIT_MS]);
+  assert.deepEqual(calls.subtitles.map((l) => l.text), ['SC_LINE'], '过时的那句没出');
+  // 写得快：等完照说
+  state.clock += 60_000;
+  calls.sleeps.length = 0;
+  state.delayMs = 1000;
+  state.tts = { bytes: Buffer.from('RIFF_FAKE_WAV'), durationMs: 3000 };
+  assert.equal((await chat.say({ text: 'DM_LINE' })).ok, true);
+  assert.equal((await service.handleEvent(event('combo-break', { at: state.clock, lostCombo: 300 }))).said, true);
+  assert.deepEqual(calls.sleeps, [2000]);
+  assert.equal(calls.subtitles.at(-1).text, 'GAME_2');
+}
+{
+  // 等的时候打到难段前后（难段预告开着）：等完再看，不说
+  fs.rmSync(PLAYS, { force: true });
+  let quietFrom = Infinity;
+  const stub = { quiet: (now) => now >= quietFrom, onFrame() {}, status: () => ({}) };
+  const { state, calls, service } = harness({ config: { voice: true }, headsUp: stub });
+  const chat = service.chatVoice();
+  state.reply = (n) => `GAME_${n}`;
+  state.tts = { bytes: Buffer.from('RIFF_FAKE_WAV'), durationMs: 4000 };
+  assert.equal((await chat.say({ text: 'SC_LINE' })).ok, true);
+  quietFrom = state.clock + 2000;
+  assert.deepEqual(await service.handleEvent(event('combo-break', { at: state.clock, lostCombo: 300 })), { said: false, reason: 'heads-up-quiet' });
+  assert.deepEqual(calls.sleeps, [4000], '先等完');
+  assert.deepEqual(calls.subtitles.map((l) => l.text), ['SC_LINE'], '难段前后不插嘴');
+}
+{
+  // 游戏那句正在写：直播间不能插嘴
+  fs.rmSync(PLAYS, { force: true });
+  const { state, service } = harness();
+  const chat = service.chatVoice();
+  let release;
+  state.onComplete = () => new Promise((resolve) => { release = resolve; });
+  const writing = service.handleEvent(event('finish', { at: state.clock }));
+  await tick(10);
+  assert.equal(chat.canSpeak(), false);
+  assert.deepEqual(await chat.say({ text: 'X' }), { ok: false, reason: 'busy' });
+  state.onComplete = null;
+  release();
+  assert.equal((await writing).said, true);
+  assert.equal(chat.canSpeak(), false, '刚说完游戏那句，嘴还占着');
+  state.clock += watch.talkMsFor('LINE');
+  assert.equal(chat.canSpeak(), true);
+}
+{
+  // phase：在打 / 休息段 / 没在打（回放、tosu 没数据了）
+  fs.rmSync(PLAYS, { force: true });
+  const { state, service } = harness({ config: { midPlay: false } });
+  const chat = service.chatVoice();
+  const step = (options) => { state.clock += 1000; return service.handleFrame(frame(options)); };
+  step({ state: 5 });
+  assert.equal(chat.phase(), 'idle', '选歌界面');
+  step({ time: 0 });
+  assert.equal(chat.phase(), 'play', '开打');
+  step({ time: 20_000, score: 20_000, combo: 50 });
+  assert.equal(chat.phase(), 'play');
+  step({ time: 30_000, score: 30_000, combo: 60, isBreak: true });
+  assert.equal(chat.phase(), 'break', '休息段');
+  step({ time: 40_000, score: 40_000, combo: 70 });
+  assert.equal(chat.phase(), 'play', '休息段完了');
+  state.clock += 16_000;
+  assert.equal(chat.phase(), 'idle', 'tosu 十几秒没数据：不算在打');
+  step({ time: 41_000, score: 41_000, combo: 71 });
+  assert.equal(chat.phase(), 'play');
+  step({ state: 5 });
+  step({ state: 5 });
+  assert.equal(chat.phase(), 'idle', '退出到选歌');
+  await tick(20);
+  // 看回放 / 观战（打的人不是自己）
+  const r = harness({ config: { midPlay: false } });
+  const chat2 = r.service.chatVoice();
+  const step2 = (options) => { r.state.clock += 1000; return r.service.handleFrame(frame(options)); };
+  step2({ state: 5 });
+  step2({ time: 0, player: 'SOMEONE_ELSE' });
+  step2({ time: 5000, player: 'SOMEONE_ELSE', score: 100 });
+  assert.equal(chat2.phase(), 'idle', '回放 / 观战不算在打');
+  await tick(20);
+}
+{
+  // quiet：难段预告说的「难段前后」
+  let quiet = true;
+  const stub = { quiet: () => quiet, onFrame() {}, status: () => ({}) };
+  const { service } = harness({ headsUp: stub });
+  const chat = service.chatVoice();
+  assert.equal(chat.quiet(), true);
+  quiet = false;
+  assert.equal(chat.quiet(), false);
+  const broken = harness({ headsUp: { quiet: () => { throw new Error('x'); }, onFrame() {}, status: () => ({}) } });
+  assert.equal(broken.service.chatVoice().quiet(), false, '出错当不安静处理，不崩');
 }
 
 fs.rmSync(sandbox, { recursive: true, force: true });

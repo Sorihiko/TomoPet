@@ -48,6 +48,15 @@ export const DEFAULTS = Object.freeze({
   osuApi: Object.freeze({ clientId: '', clientSecret: '' }),
   // 自动更新（core/updater.js，2026-11-22）：打开程序时和每隔 6 小时去 GitHub 看有没有新版本。
   update: Object.freeze({ autoCheck: true }),
+  // B 站直播间弹幕（core/bili-open.js + core/live-chat.js，2026-12-02）：只走官方的「直播开放平台」，用主播自己的身份码。
+  // signer：service = 用 TomoPet 的签名服务（只填身份码）；local = 用自己在开放平台申请的 key，在这台电脑上签名。
+  // signerUrl 留空 = 用 bili-open.js 里的 DEFAULT_SIGNER_URL；appId / accessKeyId / accessKeySecret 只给「自己的 key」用（签名服务的 app_id 只在服务里）。
+  // mode：read 原样念 / reply 用她的口吻回应 / readThenReply 先念再回应；duringPlay：hold 打图时先攒着（醒目留言照常）/ normal 照常说。
+  live: Object.freeze({
+    enabled: false, code: '', signer: 'service', signerUrl: '', appId: '', accessKeyId: '', accessKeySecret: '',
+    mode: 'reply', danmaku: true, superChat: true, gift: true, guard: true, enter: false,
+    duringPlay: 'hold', minGapSec: 6, readNames: true, giftMinYuan: 0, thankFreeGifts: false, maxQueue: 15,
+  }),
 });
 
 /** 字段类型表：决定读的时候怎么收敛、改的时候怎么检查。 */
@@ -124,6 +133,31 @@ const SCHEMA = {
   },
   update: {
     autoCheck: { type: 'boolean' },
+  },
+  live: {
+    enabled: { type: 'boolean' },
+    code: { type: 'secret' },
+    signer: { type: 'enum', values: ['service', 'local'] },
+    // 身份码会发给这个地址：只认 https（本机调试签名服务时可以是 http://127.0.0.1 / localhost）
+    signerUrl: {
+      type: 'string', max: 300, pattern: /^(|https:\/\/[^\s/?#]+[^\s]*|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/[^\s]*)?)$/,
+      patternHint: '签名服务的地址要以 https:// 开头（本机调试可以用 http://127.0.0.1）；不用就留空。',
+    },
+    appId: { type: 'string', max: 20, pattern: /^[0-9]*$/, patternHint: '项目 ID（app_id）是一串数字，在开放平台「我的项目」里看。' },
+    accessKeyId: { type: 'string', max: 100, pattern: /^[^\s]*$/, patternHint: 'access_key_id 里不能有空格或换行，从开放平台的邮件里整段复制过来。' },
+    accessKeySecret: { type: 'secret' },
+    mode: { type: 'enum', values: ['read', 'reply', 'readThenReply'] },
+    danmaku: { type: 'boolean' },
+    superChat: { type: 'boolean' },
+    gift: { type: 'boolean' },
+    guard: { type: 'boolean' },
+    enter: { type: 'boolean' },
+    duringPlay: { type: 'enum', values: ['hold', 'normal'] },
+    minGapSec: { type: 'int', min: 2, max: 120 },
+    readNames: { type: 'boolean' },
+    giftMinYuan: { type: 'number', min: 0, max: 10000 },
+    thankFreeGifts: { type: 'boolean' },
+    maxQueue: { type: 'int', min: 1, max: 50 },
   },
 };
 
@@ -240,6 +274,8 @@ export function createConfigStore({ secretBox = plainSecretBox, now = Date.now }
     cfg.tts.accessKey = secretBox.open(cfg.tts.accessKey);
     cfg.tts.breezeKey = secretBox.open(cfg.tts.breezeKey);
     cfg.osuApi.clientSecret = secretBox.open(cfg.osuApi.clientSecret);
+    cfg.live.code = secretBox.open(cfg.live.code);
+    cfg.live.accessKeySecret = secretBox.open(cfg.live.accessKeySecret);
     return cfg;
   }
 
@@ -251,6 +287,7 @@ export function createConfigStore({ secretBox = plainSecretBox, now = Date.now }
       llm: { ...cfg.llm, apiKey: undefined, hasApiKey: Boolean(cfg.llm.apiKey) },
       tts: { ...cfg.tts, accessKey: undefined, hasAccessKey: Boolean(cfg.tts.accessKey), breezeKey: undefined, hasBreezeKey: Boolean(cfg.tts.breezeKey) },
       osuApi: { ...cfg.osuApi, clientSecret: undefined, hasClientSecret: Boolean(cfg.osuApi.clientSecret) },
+      live: { ...cfg.live, code: undefined, hasCode: Boolean(cfg.live.code), accessKeySecret: undefined, hasAccessKeySecret: Boolean(cfg.live.accessKeySecret) },
       secretsEncrypted: secretBox.available === true,
     };
   }

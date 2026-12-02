@@ -24,6 +24,13 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
   assert.equal(iso.pet.skin, 'crosspet-deepseek', '别的设置不动');
   assert.equal(real.watch.url, 'ws://127.0.0.1:24050/websocket/v2', '不改原对象');
   assert.deepEqual(isolateConfig(null).counter, { enabled: false, tosuDir: '' });
+  // B 站直播间（2026-12-02）：自检不连网，当关着；别的直播设置不动（直播页照常显示）
+  const liveOn = { ...real, live: { ...real.live, enabled: true, mode: 'read' } };
+  assert.deepEqual([isolateConfig(liveOn).live.enabled, isolateConfig(liveOn).live.mode, liveOn.live.enabled], [false, 'read', true]);
+  assert.equal(isolateConfig(null).live.enabled, false);
+  const main = fs.readFileSync(path.join(ROOT, 'app', 'main.js'), 'utf8');
+  assert.match(main, /fetchImpl: smoke\.smoke \? noNetwork :/, '自检时 bili-open 的 fetch 一用就失败');
+  assert.match(main, /if \(!smoke\.smoke\) syncLive\(\);/, '自检时启动不连直播间');
   assert.equal(await findNoTosu(), '');
 }
 
